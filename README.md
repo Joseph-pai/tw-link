@@ -18,7 +18,7 @@
 - [x] **Phase 0（骨架與文件完成）**：Monorepo 結構、Tauri 2 + React + TS 桌面空殼、架構與風險文件
   - *待補環境驗證*：本機尚未安裝 Rust（`rustup`），且 Windows 原生 DXGI / WireGuard NAT 需在 Windows 環境或 CI runner 驗證。
 - [x] **Phase 1（共用協定、控制平面與 1:1 排他鎖）**：`packages/protocol`、`services/control-plane`、PostgreSQL migration（含 Partial Unique Index）、REST API 與 12 項單元／併發／斷線語意測試通過
-- [ ] Phase 2：雙端桌面 UI 與角色／配對流程
+- [x] **Phase 2（雙端桌面 UI 與角色／配對流程）**：`zh-Hant`/`en` 多語系、Rust 安全儲存抽象層（私鑰 Debug 遮蔽）、API client、首次設定精靈、主控／受控主畫面、一鍵中止與離線手動解綁（共 17/17 測試通過）
 - [ ] Phase 3：連線協商、P2P 與 Relay 基礎
 - [ ] Phase 4：台北受控端遠端桌面（WebRTC）
 - [ ] Phase 5：台灣網路出口（WireGuard Gateway）

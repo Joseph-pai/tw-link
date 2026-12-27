@@ -1,27 +1,26 @@
-export type ConnectionState =
-  | "IDLE"
-  | "AUTHENTICATING"
-  | "PAIRING"
-  | "CONNECTING"
-  | "CONNECTED"
-  | "RECONNECTING"
-  | "DISCONNECTING"
-  | "DISCONNECTED"
-  | "ERROR";
-
-export type PlatformKind = "windows" | "macos" | "unknown";
+import { useState } from "react";
+import { MESSAGES } from "./i18n/messages";
+import type { Locale } from "./i18n/messages";
+import { ControllerHome } from "./pages/ControllerHome";
+import { HostHome } from "./pages/HostHome";
+import { SetupWizard } from "./pages/SetupWizard";
+import {
+  applyHostAbortAll,
+  applyManualUnbind,
+  createInitialDesktopState,
+} from "./state/app-state";
+import type { DesktopAppState } from "./state/app-state";
+import type { PlatformKind } from "../../../packages/protocol/src/types";
 
 export function detectPlatform(): PlatformKind {
   if (typeof navigator === "undefined") {
-    return "unknown";
+    return "macos";
   }
   const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("win")) return "windows";
-  if (ua.includes("mac")) return "macos";
-  return "unknown";
+  return ua.includes("win") ? "windows" : "macos";
 }
 
-export function getSupportedRoles(platform: PlatformKind): string[] {
+export function getSupportedRoles(platform: PlatformKind | "unknown"): string[] {
   if (platform === "windows") {
     return ["主控端 (CONTROLLER)", "受控端 (HOST)"];
   }
@@ -32,54 +31,125 @@ export function getSupportedRoles(platform: PlatformKind): string[] {
 }
 
 export function App() {
+  const [locale, setLocale] = useState<Locale>("zh-Hant");
+  const [state, setState] = useState<DesktopAppState>(() =>
+    createInitialDesktopState()
+  );
+
+  const t = MESSAGES[locale];
   const platform = detectPlatform();
-  const roles = getSupportedRoles(platform);
-  const state: ConnectionState = "IDLE";
 
   return (
     <main
       style={{
         fontFamily: "system-ui, -apple-system, sans-serif",
-        maxWidth: 680,
-        margin: "48px auto",
+        maxWidth: 760,
+        margin: "36px auto",
         padding: "0 24px",
         lineHeight: 1.6,
       }}
     >
-      <h1>TaiwanLink</h1>
-      <p>上海－台北雙端遠端連線與台灣網路出口系統（Phase 0 桌面空殼）</p>
-
-      <section
+      <header
         style={{
-          border: "1px solid #d0d7de",
-          borderRadius: 8,
-          padding: 16,
-          marginTop: 24,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 20,
         }}
       >
-        <h2 style={{ marginTop: 0 }}>環境摘要</h2>
-        <ul>
-          <li>偵測平台：{platform}</li>
-          <li>支援角色：{roles.length > 0 ? roles.join("、") : "待識別"}</li>
-          <li>連線狀態：{state}</li>
-        </ul>
-      </section>
+        <div>
+          <h1 style={{ margin: 0 }}>{t.appTitle}</h1>
+          <p style={{ margin: "4px 0 0", color: "#57606a" }}>{t.appSubtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setLocale((prev) => (prev === "zh-Hant" ? "en" : "zh-Hant"))}
+          style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #d0d7de" }}
+        >
+          {t.langSwitch}
+        </button>
+      </header>
 
-      <section
-        style={{
-          border: "1px solid #d0d7de",
-          borderRadius: 8,
-          padding: 16,
-          marginTop: 16,
-        }}
-      >
-        <h2 style={{ marginTop: 0 }}>定案架構</h2>
-        <ul>
-          <li>台灣網路出口：WireGuard VPN（含 Relay 備援與路由復原）</li>
-          <li>遠端桌面：自建 WebRTC（DXGI + H.264/VP8 + STUN/TURN）</li>
-          <li>斷線語意：斷線自動重連，僅手動解綁才釋放 1:1 配對</li>
-        </ul>
-      </section>
+      {!state.localDevice ? (
+        <SetupWizard
+          t={t}
+          platform={platform}
+          onComplete={({ role, deviceName }) =>
+            setState((prev) => ({
+              ...prev,
+              initialized: true,
+              localDevice: {
+                deviceId: "local-pending-registration",
+                deviceName,
+                platform,
+                role,
+                publicKey: "generated-on-device",
+                presence: "ONLINE",
+              },
+            }))
+          }
+        />
+      ) : state.localDevice.role === "CONTROLLER" ? (
+        <ControllerHome
+          t={t}
+          state={state}
+          onRequestPairing={(hostDeviceId) =>
+            setState((prev) => ({
+              ...prev,
+              connectionState: "PAIRING",
+              currentPairing: {
+                id: `pending-${hostDeviceId}`,
+                controller_device_id: prev.localDevice?.deviceId ?? "",
+                host_device_id: hostDeviceId,
+                status: "PENDING",
+                created_by: prev.localDevice?.deviceId ?? "",
+                created_at: new Date().toISOString(),
+                activated_at: null,
+                unbound_at: null,
+                end_reason: null,
+              },
+            }))
+          }
+          onUnbind={() => setState((prev) => applyManualUnbind(prev))}
+          onConnect={(mode) =>
+            setState((prev) => ({
+              ...prev,
+              connectionState: "CONNECTING",
+              activeMode: mode,
+            }))
+          }
+          onDisconnect={() =>
+            setState((prev) => ({
+              ...prev,
+              connectionState: "DISCONNECTED",
+              activeMode: null,
+            }))
+          }
+        />
+      ) : (
+        <HostHome
+          t={t}
+          state={state}
+          onAcceptPairing={() =>
+            setState((prev) =>
+              prev.currentPairing
+                ? {
+                    ...prev,
+                    currentPairing: {
+                      ...prev.currentPairing,
+                      status: "ACTIVE",
+                      activated_at: new Date().toISOString(),
+                    },
+                  }
+                : prev
+            )
+          }
+          onRejectPairing={() => setState((prev) => applyManualUnbind(prev))}
+          onAbortAll={() => setState((prev) => applyHostAbortAll(prev))}
+          onUnbind={() => setState((prev) => applyManualUnbind(prev))}
+          onRevoke={() => setState(() => createInitialDesktopState())}
+        />
+      )}
     </main>
   );
 }
