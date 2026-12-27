@@ -1,0 +1,35 @@
+# TaiwanLink (TW-SH)
+
+上海－台北雙端遠端連線與台灣網路出口系統。
+
+- **規格書**：[docs/DEVELOPMENT_SPEC.md](./docs/DEVELOPMENT_SPEC.md)
+- **架構文件**：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- **技術決策**：[docs/TECHNICAL_DECISIONS.md](./docs/TECHNICAL_DECISIONS.md)
+- **風險登記表**：[docs/RISK_REGISTER.md](./docs/RISK_REGISTER.md)
+
+## 核心技術定案
+
+1. **台灣網路出口**：WireGuard 全流量／分流 VPN（含加密 Relay 備援、DNS 控制、Kill Switch 與 Windows NAT／路由復原機制）。
+2. **遠端桌面**：自建 WebRTC（DXGI 螢幕擷取 + H.264/VP8 + `coturn` STUN/TURN + DataChannel 鍵鼠注入）。
+3. **斷線語意**：斷線不等於解綁——心跳逾時僅將 `presence` 改為 `OFFLINE` 並觸發自動重連，唯有任一端手動解綁、撤銷設備或管理員強制解除才釋放 1:1 鎖定。
+
+## 開發進度
+
+- [x] **Phase 0（骨架與文件完成）**：Monorepo 結構、Tauri 2 + React + TS 桌面空殼、架構與風險文件
+  - *待補環境驗證*：本機尚未安裝 Rust（`rustup`），且 Windows 原生 DXGI / WireGuard NAT 需在 Windows 環境或 CI runner 驗證。
+- [ ] Phase 1：共用協定、控制平面與 1:1 排他鎖
+- [ ] Phase 2：雙端桌面 UI 與角色／配對流程
+- [ ] Phase 3：連線協商、P2P 與 Relay 基礎
+- [ ] Phase 4：台北受控端遠端桌面（WebRTC）
+- [ ] Phase 5：台灣網路出口（WireGuard Gateway）
+- [ ] Phase 6：整合測試、打包簽章與部署
+
+## 常用指令
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm dev:desktop
+```

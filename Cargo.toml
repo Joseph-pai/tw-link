@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/desktop-client/src-tauri",
+    "apps/host-service",
+    "crates/device-identity",
+    "crates/connection-core",
+    "crates/wireguard-adapter",
+    "crates/platform-windows",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+authors = ["TaiwanLink Team"]
