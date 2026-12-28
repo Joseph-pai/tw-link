@@ -200,6 +200,24 @@ export default async function handler(req: Request): Promise<Response> {
       );
     }
 
+    if (method === "GET" && path === "/api/ice-servers") {
+      const pairingId = url.searchParams.get("pairing_id") ?? "default";
+      const deviceId = url.searchParams.get("device_id") ?? "default";
+      const turnUrls = process.env.TURN_URLS
+        ? process.env.TURN_URLS.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+      return json(200, {
+        ice_servers: buildIceServers({
+          pairingId,
+          deviceId,
+          turnUrls,
+          turnSharedSecret: process.env.TURN_SHARED_SECRET,
+          turnUsername: process.env.TURN_USERNAME,
+          turnCredential: process.env.TURN_CREDENTIAL,
+        }),
+      });
+    }
+
     if (method === "POST" && path === "/api/sessions") {
       const body = await readJson(req);
       const pairingId = String(body.pairing_id ?? "");
@@ -218,6 +236,8 @@ export default async function handler(req: Request): Promise<Response> {
           deviceId,
           turnUrls,
           turnSharedSecret: process.env.TURN_SHARED_SECRET,
+          turnUsername: process.env.TURN_USERNAME,
+          turnCredential: process.env.TURN_CREDENTIAL,
         }),
       });
     }

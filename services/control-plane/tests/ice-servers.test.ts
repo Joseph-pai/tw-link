@@ -30,4 +30,18 @@ describe("Public STUN defaults and optional TURN ICE server builder", () => {
     assert.ok(turn.username?.includes(":pair-1:dev-1"));
     assert.ok(turn.credential && turn.credential.length > 5);
   });
+
+  it("supports static TURN username/credential providers like Metered", () => {
+    const servers = buildIceServers({
+      pairingId: "pair-1",
+      deviceId: "dev-1",
+      turnUrls: ["turn:a.relay.metered.ca:80", "turns:a.relay.metered.ca:443"],
+      turnUsername: "static-user",
+      turnCredential: "static-pass",
+    });
+    assert.equal(servers.length, DEFAULT_PUBLIC_STUN_SERVERS.length + 1);
+    const turn = servers[servers.length - 1]!;
+    assert.equal(turn.username, "static-user");
+    assert.equal(turn.credential, "static-pass");
+  });
 });

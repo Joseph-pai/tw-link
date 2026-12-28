@@ -7,8 +7,9 @@ export interface IceServerEntry {
 }
 
 /**
- * Default free public STUN servers used for direct P2P NAT traversal when
- * the user has no public IP, no custom domain, and no self-hosted TURN server.
+ * Default free public STUN servers used for direct P2P NAT traversal.
+ * When cross-region NAT/firewall blocks direct UDP hole punching,
+ * ICE transitions to `failed` unless a TURN relay is also configured.
  */
 export const DEFAULT_PUBLIC_STUN_SERVERS: readonly IceServerEntry[] = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -21,36 +22,46 @@ export interface BuildIceServersOptions {
   deviceId: string;
   turnUrls?: string[];
   turnSharedSecret?: string;
+  turnUsername?: string;
+  turnCredential?: string;
   ttlSeconds?: number;
   nowMs?: number;
 }
 
 /**
- * Always returns free public STUN servers for P2P hole punching.
- * Appends short-lived HMAC TURN credentials only when configured via env.
+ * Always returns public STUN servers for direct P2P attempts.
+ * Supports BOTH:
+ * 1. Short-lived HMAC `use-auth-secret` TURN (e.g. self-hosted coturn)
+ * 2. Static username/credential TURN (e.g. Metered / Cloudflare free relay)
  */
 export function buildIceServers(options: BuildIceServersOptions): IceServerEntry[] {
   const servers: IceServerEntry[] = [...DEFAULT_PUBLIC_STUN_SERVERS];
 
-  if (
-    options.turnUrls &&
-    options.turnUrls.length > 0 &&
-    options.turnSharedSecret &&
-    options.turnSharedSecret.length >= 16
-  ) {
-    const turn = generateTurnCredentials({
-      secret: options.turnSharedSecret,
-      pairingId: options.pairingId,
-      deviceId: options.deviceId,
-      urls: options.turnUrls,
-      ttlSeconds: options.ttlSeconds,
-      nowMs: options.nowMs,
-    });
-    servers.push({
-      urls: turn.urls,
-      username: turn.username,
-      credential: turn.credential,
-    });
+  if (options.turnUrls && options.turnUrls.length > 0) {
+    if (options.turnUsername && options.turnCredential) {
+      servers.push({
+        urls: options.turnUrls,
+        username: options.turnUsername,
+        credential: options.turnCredential,
+      });
+    } else if (
+      options.turnSharedSecret &&
+      options.turnSharedSecret.length >= 16
+    ) {
+      const turn = generateTurnCredentials({
+        secret: options.turnSharedSecret,
+        pairingId: options.pairingId,
+        deviceId: options.deviceId,
+        urls: options.turnUrls,
+        ttlSeconds: options.ttlSeconds,
+        nowMs: options.nowMs,
+      });
+      servers.push({
+        urls: turn.urls,
+        username: turn.username,
+        credential: turn.credential,
+      });
+    }
   }
 
   return servers;

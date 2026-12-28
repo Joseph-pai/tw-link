@@ -315,6 +315,22 @@ export function App() {
       stopAllRtcAndShare();
       setLocalShareStream(stream);
 
+      const iceRes = await fetch(
+        `${serverUrl}/api/ice-servers?pairing_id=${encodeURIComponent(
+          state.currentPairing.id
+        )}&device_id=${encodeURIComponent(state.localDevice.deviceId)}`,
+        { headers: { authorization: `Bearer ${accessToken}` } }
+      ).catch(() => null);
+      let iceServers = DEFAULT_STUN_ICE_SERVERS;
+      if (iceRes && iceRes.ok) {
+        const iceData = (await iceRes.json()) as {
+          ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS;
+        };
+        if (iceData.ice_servers && iceData.ice_servers.length > 0) {
+          iceServers = iceData.ice_servers;
+        }
+      }
+
       const signaling = new PollingSignalingClient({
         baseUrl: serverUrl,
         getToken: () => accessToken,
@@ -325,7 +341,7 @@ export function App() {
         pairingId: state.currentPairing.id,
         localDeviceId: state.localDevice.deviceId,
         peerDeviceId: state.currentPairing.controller_device_id,
-        iceServers: DEFAULT_STUN_ICE_SERVERS,
+        iceServers,
         onConnectionState: (connState) => setRtcConnectionState(connState),
       });
       bridge.addLocalMediaStream(stream);
@@ -555,12 +571,18 @@ export function App() {
                           getToken: () => accessToken,
                           pollIntervalMs: 2000,
                         });
+                        const serverIce = (
+                          res as { ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS }
+                        ).ice_servers;
                         const bridge = new WebRtcPollingBridge({
                           signaling,
                           pairingId: state.currentPairing!.id,
                           localDeviceId: state.localDevice!.deviceId,
                           peerDeviceId: state.currentPairing!.host_device_id,
-                          iceServers: DEFAULT_STUN_ICE_SERVERS,
+                          iceServers:
+                            serverIce && serverIce.length > 0
+                              ? serverIce
+                              : DEFAULT_STUN_ICE_SERVERS,
                           onRemoteStream: (stream) => {
                             setRemoteStream(stream);
                             setDesktopSnapshot((prev) => ({
@@ -583,6 +605,11 @@ export function App() {
                         });
                         setRtcBridge(bridge);
                         setActiveTab("DESKTOP");
+                      } else if (mode === "GATEWAY") {
+                        setActiveTab("DIAGNOSTICS");
+                        setStatusNotice(
+                          "已建立台灣網路出口工作階段紀錄；實際 WireGuard 虛擬網卡與 Windows NAT 套用（T-16）尚待整合至原生背景服務，目前尚未接管系統流量。"
+                        );
                       }
                     })
                     .catch((err) =>

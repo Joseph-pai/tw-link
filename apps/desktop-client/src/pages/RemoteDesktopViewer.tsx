@@ -96,6 +96,18 @@ export function RemoteDesktopViewer({
       >
         {snapshot.status === "ABORTED_BY_HOST" ? (
           <span>台北受控端已中止本次遠端控制</span>
+        ) : peerConnectionState === "failed" ? (
+          <div style={{ textAlign: "center", padding: 20, maxWidth: 560 }}>
+            <div style={{ color: "#ff7b72", fontWeight: 700, marginBottom: 8 }}>
+              WebRTC P2P 直連失敗（ICE: failed）
+            </div>
+            <div style={{ fontSize: 13, color: "#c9d1d9" }}>
+              信令已成功互通，但上海與台北之間的跨區 NAT／防火牆阻擋了純 P2P UDP 打洞。
+              請在 Netlify 環境變數設定 <code>TURN_URLS</code> 與{" "}
+              <code>TURN_USERNAME</code> / <code>TURN_CREDENTIAL</code>（或{" "}
+              <code>TURN_SHARED_SECRET</code>），系統就會自動改走加密 TURN 中繼傳送畫面。
+            </div>
+          </div>
         ) : remoteStream ? (
           <video
             ref={videoRef}

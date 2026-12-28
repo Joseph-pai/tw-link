@@ -22,21 +22,20 @@
 
 ---
 
-## 進行中（IN PROGRESS）
-
 - [x] **T-12 真實 WebRTC P2P 信令橋接**：已建立 `webrtc-session.ts`（Netlify `/api/signaling/send` + `/api/signaling/poll`、免費公共 STUN、SDP Offer/Answer、ICE 交換與 DataChannel 傳送），並整合至 `App.tsx`
 - [x] **T-13 即時遠端桌面視訊播放與螢幕分享通道**：`RemoteDesktopViewer.tsx` 接入 `<video>` 播放真實串流；`HostHome.tsx` 新增一鍵「開始分享桌面畫面（WebRTC P2P 實測）」與停止／中止控制
 - [x] **T-14 上海－台北雙端實機 1:1 配對驗證**：**已實測成功！** 上海 `SH-MacBook-01` 與台北 `TPE-Win-01` 透過 Netlify + Neon PostgreSQL 完成註冊、友善名稱顯示、配對成功提示與手動解綁
 - [x] **T-14a 設備去重與移除舊設備**：重裝／重複登入同名設備自動複用既有紀錄不再重複出現；新增 `POST /api/devices/:id/revoke` 與清單「移除」按鈕
+- [x] **T-14b 上海－台北 WebRTC 信令互通實測**：**信令已雙向打通！** 兩端成功交換 Offer/Answer/ICE，但純公共 STUN 跨區直連顯示 **`ICE: failed`**（確認需接入 TURN 中繼）
 
 ---
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-14b 上海－台北 WebRTC P2P 實時畫面測試**：台北端點擊「開始分享桌面畫面」、上海端點擊「連線 · 遠端桌面 (WebRTC)」，確認實際影像與延遲
+- [ ] **T-17 接入 TURN 中繼伺服器**：已支援靜態帳密 TURN（`TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL`）與 HMAC `coturn`；待填入免費 TURN 憑證實測 `ICE: connected`
 
 ## 待辦項目（BACKLOG）
+
 - [ ] **T-15 台北 Windows 原生 DXGI 螢幕擷取與 `SendInput` 鍵鼠注入**：於 `apps/host-service` 實作並驗證 UAC / Session 0 限制
 - [ ] **T-16 WireGuard 虛擬網卡（Wintun）與 NAT 實機套用／回滾驗證**：完成上海端台灣出口 IP 實測與 DNS 洩漏檢測
-- [ ] **T-17 嚴格 NAT 備援（TURN / Encrypted Relay）**：實測兩岸寬頻直連成功率，視需要接入 Cloudflare Calls TURN 或自架 `coturn`
 - [ ] **T-18 程式碼簽章與正式發版**：Windows Authenticode / macOS Apple 公證簽章
