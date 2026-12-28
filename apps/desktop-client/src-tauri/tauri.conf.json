@@ -12,14 +12,44 @@
   "app": {
     "windows": [
       {
-        "title": "TaiwanLink",
-        "width": 1024,
-        "height": 720,
+        "title": "TaiwanLink — 上海－台北遠端連線與台灣網路出口",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 820,
+        "minHeight": 600,
         "resizable": true
       }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "nsis"],
+    "category": "Utility",
+    "shortDescription": "上海－台北雙端遠端連線與台灣網路出口系統",
+    "longDescription": "TaiwanLink 提供受授權加密的台北遠端桌面（WebRTC）與台灣網路出口（WireGuard VPN），內建安裝引導與環境檢查。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": null
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["TradChinese", "English"],
+        "displayLanguageSelector": true
+      }
     }
   }
 }

@@ -35,10 +35,31 @@ docker compose up -d
 - `49152-65535/udp`（TURN relay ports）
 - `51821/udp`（WireGuard encrypted relay，待實際二進位部署後啟用）
 
-## 4. 客戶端打包與部署前驗證
+## 4. 使用 GitHub Actions 編譯 DMG（上海端）與 EXE（台北端）
 
-- 使用 GitHub Actions workflow（`.github/workflows/ci.yml`）在 Ubuntu、macOS 與 Windows runner 上驗證測試與 Rust 核心模組編譯。
-- 台北 Windows 實體機部署時，請先備份網路設定並依序驗證：
+本專案已內建自動打包工作流程：`.github/workflows/build-installers.yml`。
+
+### 觸發方式（二選一）
+1. **手動一鍵編譯（最方便測試）**：
+   - 前往 GitHub 倉庫 `https://github.com/Joseph-pai/tw-link/actions`
+   - 點選左側 **Build Installers (DMG & EXE)** → **Run workflow** → 選擇 `main` 分支開始編譯
+2. **推送版本標籤自動編譯**：
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+### 下載安裝檔
+編譯完成後，在該次 Workflow 頁面下方 **Artifacts** 下載：
+- `TaiwanLink-Shanghai-macOS-DMG`：上海端 macOS `.dmg`
+- `TaiwanLink-Taipei-Windows-EXE`：台北端 Windows `.exe`（NSIS 安裝檔，已設定 `embedBootstrapper` 自動引導安裝 WebView2）
+- `TaiwanLink-Taipei-Host-Service`：台北端 Windows 背景服務 `taiwanlink-host-service.exe`
+
+### 首次安裝與系統授權提示
+- **macOS（未公證測試版）**：首次開啟請對 TaiwanLink 按右鍵 →「打開」，或在「系統設定 → 隱私權與安全性」允許執行。
+- **Windows（未簽章測試版）**：若出現 SmartScreen 警示，點選「其他資訊」→「仍要執行」；首次啟用 VPN 與背景服務時請允許 UAC 與防火牆提示。
+
+### 台北 Windows 實體機測試清單
   1. Windows Service 啟動與 DPAPI 金鑰儲存
   2. WireGuard IP forwarding / NAT 啟用、故障回滾與解除安裝復原
   3. DXGI 桌面擷取、H.264/VP8 編碼、DPI 縮放與 UAC 限制

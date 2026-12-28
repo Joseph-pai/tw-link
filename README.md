@@ -25,7 +25,7 @@
 - [x] **Phase 3（連線協商、P2P 與 Relay 基礎）**：`crates/connection-core`（指數退避重連與 P2P 優先／Relay 備援）、`crates/wireguard-adapter`（設定驗證與私鑰遮蔽）、`services/relay`（`coturn` TLS 443 範本與 Docker Compose）、短期 HMAC TURN 憑證簽發（共 22/22 測試通過）
 - [x] **Phase 4（台北受控端遠端桌面：WebRTC）**：`apps/host-service/src/desktop`（DXGI/編碼預設/DPI 映射/一鍵中止骨架）、`webrtc-protocol.ts`（720p/1080p H.264/VP8 預設、剪貼簿與檔案傳輸預設關閉、授權驗證）、`RemoteDesktopViewer.tsx`（共 27/27 測試通過）
 - [x] **Phase 5（台灣網路出口：WireGuard Gateway）**：`crates/platform-windows`（NAT/防火牆/IP forwarding 備份與回滾計畫）、`apps/host-service/src/gateway`、`gateway-config.ts`（IPv4 Full/Split Tunnel、IPv6 不宣稱已支援警示、DNS 洩漏檢查、Kill Switch 與復原）、`NetworkDiagnosticsPage.tsx`（共 31/31 測試通過）
-- [x] **Phase 6（整合測試、Docker 部署與文件）**：`tests/e2e-lifecycle.test.ts`（HTTP 全生命週期 E2E 測試）、`docker-compose.yml` + `services/control-plane/Dockerfile` + `.env.example`、GitHub Actions CI（Node + Win/macOS/Linux Rust）、`USER_GUIDE.md` / `DEPLOYMENT.md` / `SECURITY.md`
+- [x] **Phase 6（整合測試、Docker 部署與文件）**：`tests/e2e-lifecycle.test.ts`（HTTP 全生命週期 E2E 測試）、`docker-compose.yml` + `services/control-plane/Dockerfile` + `.env.example`、GitHub Actions CI（Node + Win/macOS/Linux Rust）、`build-installers.yml`（編譯上海 `.dmg` 與台北 `.exe`）、人性化 UI 與使用導引、`USER_GUIDE.md` / `DEPLOYMENT.md` / `SECURITY.md`
 
 ## 常用指令
 
