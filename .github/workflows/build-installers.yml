@@ -57,13 +57,8 @@ jobs:
       - name: Generate Tauri app icons
         working-directory: apps/desktop-client
         run: |
-          node -e "
-          const fs = require('fs');
-          const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-          fs.mkdirSync('src-tauri/icons', { recursive: true });
-          fs.writeFileSync('app-icon.png', Buffer.from(pngBase64, 'base64'));
-          "
-          pnpm exec tauri icon app-icon.png --output src-tauri/icons || true
+          node ../../scripts/generate-ci-icon.cjs app-icon.png
+          pnpm exec tauri icon app-icon.png --output src-tauri/icons
 
       - name: Build Tauri installer (macOS DMG / Windows EXE)
         working-directory: apps/desktop-client
