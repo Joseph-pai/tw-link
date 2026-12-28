@@ -19,6 +19,7 @@ export interface WebRtcBridgeOptions {
   staleSignalWindowMs?: number;
   onRemoteStream?: (stream: MediaStream) => void;
   onConnectionState?: (state: RTCPeerConnectionState) => void;
+  onDataChannelState?: (state: RTCDataChannelState) => void;
   onDataChannelMessage?: (data: string) => void;
 }
 
@@ -140,6 +141,9 @@ export class WebRtcPollingBridge {
 
   private attachDataChannel(channel: RTCDataChannel) {
     this.dataChannel = channel;
+    this.options.onDataChannelState?.(channel.readyState);
+    channel.onopen = () => this.options.onDataChannelState?.(channel.readyState);
+    channel.onclose = () => this.options.onDataChannelState?.(channel.readyState);
     channel.onmessage = (event) => {
       if (typeof event.data === "string") {
         this.options.onDataChannelMessage?.(event.data);

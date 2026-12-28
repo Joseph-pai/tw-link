@@ -1,4 +1,5 @@
 import type { Messages } from "../i18n/messages";
+import { formatDeviceDateTime } from "../services/egress-proxy";
 import type { DesktopAppState } from "../state/app-state";
 import type { SessionMode } from "../../../../packages/protocol/src/types";
 
@@ -45,11 +46,9 @@ export function ControllerHome({
           >
             <div>
               <strong>{peer?.device_name ?? pairing.host_device_id}</strong>{" "}
-              {peer && (
-                <span className="tw-muted" style={{ fontSize: 12 }}>
-                  #{peer.device_id.slice(0, 8)}
-                </span>
-              )}{" "}
+              <span className="tw-muted" style={{ fontSize: 12 }}>
+                {formatDeviceDateTime(peer?.last_seen_at ?? pairing.activated_at ?? pairing.created_at)}
+              </span>{" "}
               — {peerOffline ? t.peerOfflineWaiting : t.statusOnline}
             </div>
             <button
@@ -115,10 +114,7 @@ export function ControllerHome({
                   host.presence === "ONLINE" &&
                   Number.isFinite(lastSeenMs) &&
                   Date.now() - lastSeenMs < 30_000;
-                const shortId = host.device_id.slice(0, 8);
-                const lastSeenLabel = Number.isFinite(lastSeenMs)
-                  ? new Date(lastSeenMs).toLocaleTimeString()
-                  : "未知";
+                const lastSeenLabel = formatDeviceDateTime(host.last_seen_at);
 
                 return (
                   <li
@@ -138,7 +134,7 @@ export function ControllerHome({
                       <div>
                         <strong>{host.device_name}</strong>{" "}
                         <span className="tw-muted" style={{ fontSize: 12 }}>
-                          #{shortId}
+                          {lastSeenLabel}
                         </span>{" "}
                         ({host.platform}) ·{" "}
                         <span
@@ -149,9 +145,6 @@ export function ControllerHome({
                         >
                           {isActuallyOnline ? t.statusOnline : t.statusOffline}
                         </span>
-                      </div>
-                      <div className="tw-muted" style={{ fontSize: 12 }}>
-                        最後在線：{lastSeenLabel}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>

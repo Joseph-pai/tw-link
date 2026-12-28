@@ -58,3 +58,9 @@ export async function invokePreviewGatewayTemplate(
     mtu,
   });
 }
+
+export async function invokeFetchEgressUrl(url: string): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  return invoke<string>("fetch_egress_url", { url });
+}

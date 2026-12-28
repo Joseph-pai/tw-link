@@ -2,6 +2,15 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.5.0] - 2026-12-28
+
+### Added & Improved
+- **Dual Taiwan egress mode selector**: Users can now choose between:
+  1. **WebRTC DataChannel 內建代理（免 VPS · 可直接實測）** — Reuses the existing WebRTC + TURN encrypted DataChannel with zero VPS required. Includes SSRF-safe `fetch_egress_url` Rust command (blocks loopback & private LAN IPs), automatic headless host listener (no screen-picker popup needed), live DataChannel status, Taipei exit IP query, and custom HTTPS test URL execution.
+  2. **WireGuard VPN（需自備 VPS 中繼）** — Retains Full/Split Tunnel CIDR validation, Kill Switch, WireGuard/NAT readiness check, and redacted config preview.
+- **Friendly date-time labels**: Replaced short device UUIDs like `#5ec923c1` with readable date-time strings (`2026/12/28 19:40:12`) in `ControllerHome.tsx`.
+- **Version bump**: Updated workspace version and UI badge to `v0.5.0`.
+
 ## [v0.4.0] - 2026-12-28
 
 ### Fixed & Improved

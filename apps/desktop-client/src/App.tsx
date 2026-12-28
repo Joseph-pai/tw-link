@@ -13,6 +13,12 @@ import { SetupWizard } from "./pages/SetupWizard";
 import type { AuthMode } from "./pages/SetupWizard";
 import { ControlPlaneApiClient } from "./services/api-client";
 import {
+  extractExitIpFromResponse,
+  isProxyHttpRequest,
+  isProxyHttpResponse,
+} from "./services/egress-proxy";
+import type { EgressMode, ProxyHttpResponse } from "./services/egress-proxy";
+import {
   buildFullTunnelConfig,
   recoverKillSwitchNetwork,
   updateKillSwitchState,
@@ -23,7 +29,10 @@ import {
 } from "./services/webrtc-protocol";
 import type { DesktopSessionSnapshot } from "./services/webrtc-protocol";
 import { PollingSignalingClient } from "./services/polling-signaling";
-import { invokeRemoteInputInjection } from "./services/tauri-bridge";
+import {
+  invokeFetchEgressUrl,
+  invokeRemoteInputInjection,
+} from "./services/tauri-bridge";
 import {
   DEFAULT_STUN_ICE_SERVERS,
   WebRtcPollingBridge,
@@ -101,6 +110,7 @@ export function App() {
     };
   });
   const autoStartedDesktopSessionRef = useRef<string | null>(null);
+  const autoStartedGatewaySessionRef = useRef<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -112,7 +122,13 @@ export function App() {
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [localShareStream, setLocalShareStream] = useState<MediaStream | null>(null);
   const [rtcConnectionState, setRtcConnectionState] = useState<string | null>(null);
+  const [dataChannelState, setDataChannelState] = useState<string | null>(null);
   const [rtcBridge, setRtcBridge] = useState<WebRtcPollingBridge | null>(null);
+  const [egressMode, setEgressMode] = useState<EgressMode>("WEBRTC_PROXY");
+  const [proxyExitIp, setProxyExitIp] = useState<string | null>(null);
+  const [proxyLastResponse, setProxyLastResponse] =
+    useState<ProxyHttpResponse | null>(null);
+  const [proxyBusy, setProxyBusy] = useState(false);
   const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
   const [detectedExitIp, setDetectedExitIp] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState(() =>
@@ -306,11 +322,97 @@ export function App() {
     }
   };
 
+  const handleIncomingDataChannelMessage = (
+    raw: string,
+    bridgeRef: WebRtcPollingBridge
+  ) => {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+
+    // Host side: execute authorized public HTTP GET egress test and reply over DataChannel.
+    if (isProxyHttpRequest(parsed)) {
+      const startedAt = Date.now();
+      void invokeFetchEgressUrl(parsed.url)
+        .then((result) => {
+          const elapsedMs = Date.now() - startedAt;
+          if (result === null) {
+            bridgeRef.sendControlMessage({
+              type: "proxy_http_response",
+              id: parsed.id,
+              ok: false,
+              error: "此環境不支援原生 proxy fetch（請於台北 Windows .exe 執行）",
+              elapsedMs,
+            });
+            return;
+          }
+          const marker = "\n__TWLINK_STATUS__:";
+          const idx = result.lastIndexOf(marker);
+          const body = idx >= 0 ? result.slice(0, idx) : result;
+          const status =
+            idx >= 0 ? Number(result.slice(idx + marker.length).trim()) : 200;
+          bridgeRef.sendControlMessage({
+            type: "proxy_http_response",
+            id: parsed.id,
+            ok: true,
+            status: Number.isFinite(status) ? status : 200,
+            body,
+            elapsedMs,
+          });
+        })
+        .catch((err) => {
+          bridgeRef.sendControlMessage({
+            type: "proxy_http_response",
+            id: parsed.id,
+            ok: false,
+            error: err instanceof Error ? err.message : "請求失敗",
+            elapsedMs: Date.now() - startedAt,
+          });
+        });
+      return;
+    }
+
+    // Controller side: display proxy response and extract Taipei exit IP.
+    if (isProxyHttpResponse(parsed)) {
+      setProxyBusy(false);
+      setProxyLastResponse(parsed);
+      if (parsed.ok) {
+        const ip = extractExitIpFromResponse(parsed.body);
+        if (ip) setProxyExitIp(ip);
+      }
+      return;
+    }
+
+    // Host side: inject remote desktop mouse/keyboard input.
+    void invokeRemoteInputInjection(raw).catch(() => {
+      // Silently ignore rejected capabilities or non-Tauri runtime.
+    });
+  };
+
+  const handleSendProxyTest = (url: string) => {
+    if (!rtcBridge) return;
+    setProxyBusy(true);
+    const reqId = `px-${Date.now()}`;
+    const sent = rtcBridge.sendControlMessage({
+      type: "proxy_http_get",
+      id: reqId,
+      url,
+    });
+    if (!sent) {
+      setProxyBusy(false);
+      setErrorNotice("DataChannel 尚未開啟，請先點擊「連線 · 台北出口代理 (WebRTC)」");
+    }
+  };
+
   const stopAllRtcAndShare = () => {
     rtcBridge?.close();
     setRtcBridge(null);
     setRemoteStream(null);
     setRtcConnectionState(null);
+    setDataChannelState(null);
     if (localShareStream) {
       for (const track of localShareStream.getTracks()) {
         track.stop();
@@ -360,10 +462,9 @@ export function App() {
         peerDeviceId: state.currentPairing.controller_device_id,
         iceServers,
         onConnectionState: (connState) => setRtcConnectionState(connState),
+        onDataChannelState: (dcState) => setDataChannelState(dcState),
         onDataChannelMessage: (raw) => {
-          void invokeRemoteInputInjection(raw).catch(() => {
-            // Silently ignore rejected capabilities or non-Tauri runtime.
-          });
+          handleIncomingDataChannelMessage(raw, bridge);
         },
       });
       bridge.addLocalMediaStream(stream);
@@ -444,6 +545,12 @@ export function App() {
             onConnectionState: (connState) => {
               setRtcConnectionState(connState);
             },
+            onDataChannelState: (dcState) => {
+              setDataChannelState(dcState);
+            },
+            onDataChannelMessage: (raw) => {
+              handleIncomingDataChannelMessage(raw, bridge);
+            },
           });
           bridge.startPolling();
           setRtcConnectionState(bridge.pc.connectionState);
@@ -458,9 +565,53 @@ export function App() {
           setActiveTab("DESKTOP");
         } else if (mode === "GATEWAY") {
           setActiveTab("DIAGNOSTICS");
-          setStatusNotice(
-            "已建立台灣網路出口工作階段紀錄；實際 WireGuard 虛擬網卡與 Windows NAT 套用尚待搭配 UDP VPS 中繼，目前尚未接管系統流量。"
-          );
+          if (egressMode === "WEBRTC_PROXY") {
+            rtcBridge?.close();
+            const signaling = new PollingSignalingClient({
+              baseUrl: serverUrl,
+              getToken: () => accessToken,
+              pollIntervalMs: 2000,
+            });
+            const serverIce = (
+              res as { ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS }
+            ).ice_servers;
+            const bridge = new WebRtcPollingBridge({
+              signaling,
+              pairingId: state.currentPairing!.id,
+              localDeviceId: state.localDevice!.deviceId,
+              peerDeviceId: state.currentPairing!.host_device_id,
+              iceServers:
+                serverIce && serverIce.length > 0
+                  ? serverIce
+                  : DEFAULT_STUN_ICE_SERVERS,
+              onConnectionState: (connState) => {
+                setRtcConnectionState(connState);
+              },
+              onDataChannelState: (dcState) => {
+                setDataChannelState(dcState);
+              },
+              onDataChannelMessage: (raw) => {
+                handleIncomingDataChannelMessage(raw, bridge);
+              },
+            });
+            bridge.startPolling();
+            setRtcConnectionState(bridge.pc.connectionState);
+            void bridge.createAndSendOffer().catch((err) => {
+              setErrorNotice(
+                err instanceof Error
+                  ? `出口代理連線失敗：${err.message}`
+                  : "出口代理連線失敗"
+              );
+            });
+            setRtcBridge(bridge);
+            setStatusNotice(
+              "正在建立 WebRTC DataChannel 內建代理通道（免 VPS）..."
+            );
+          } else {
+            setStatusNotice(
+              "已選擇 WireGuard VPN 模式；整機流量轉送需搭配 UDP VPS 中繼（services/relay）。"
+            );
+          }
         }
       })
       .catch((err) =>
@@ -477,6 +628,75 @@ export function App() {
       targets.map((s) => api.stopSession(s.id, state.localDevice!.deviceId))
     );
   };
+
+  // Auto-start headless WebRTC DataChannel proxy listener on the Taipei host
+  // when the controller initiates a GATEWAY session (no screen-picker popup needed).
+  useEffect(() => {
+    if (
+      state.localDevice?.role !== "HOST" ||
+      state.currentPairing?.status !== "ACTIVE" ||
+      !serverUrl ||
+      !accessToken ||
+      rtcBridge
+    ) {
+      return;
+    }
+    const gwSess = state.activeSessions.find(
+      (s) => s.mode === "GATEWAY" && s.status !== "DISCONNECTED" && s.status !== "FAILED"
+    );
+    if (!gwSess || autoStartedGatewaySessionRef.current === gwSess.id) {
+      return;
+    }
+    autoStartedGatewaySessionRef.current = gwSess.id;
+    const pairing = state.currentPairing;
+    const localDev = state.localDevice;
+    void (async () => {
+      const iceRes = await fetch(
+        `${serverUrl}/api/ice-servers?pairing_id=${encodeURIComponent(
+          pairing.id
+        )}&device_id=${encodeURIComponent(localDev.deviceId)}`,
+        { headers: { authorization: `Bearer ${accessToken}` } }
+      ).catch(() => null);
+      let iceServers = DEFAULT_STUN_ICE_SERVERS;
+      if (iceRes && iceRes.ok) {
+        const iceData = (await iceRes.json()) as {
+          ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS;
+        };
+        if (iceData.ice_servers && iceData.ice_servers.length > 0) {
+          iceServers = iceData.ice_servers;
+        }
+      }
+      const signaling = new PollingSignalingClient({
+        baseUrl: serverUrl,
+        getToken: () => accessToken,
+        pollIntervalMs: 2000,
+      });
+      const bridge = new WebRtcPollingBridge({
+        signaling,
+        pairingId: pairing.id,
+        localDeviceId: localDev.deviceId,
+        peerDeviceId: pairing.controller_device_id,
+        iceServers,
+        onConnectionState: (connState) => setRtcConnectionState(connState),
+        onDataChannelState: (dcState) => setDataChannelState(dcState),
+        onDataChannelMessage: (raw) => {
+          handleIncomingDataChannelMessage(raw, bridge);
+        },
+      });
+      bridge.startPolling();
+      setRtcBridge(bridge);
+      setStatusNotice("已自動啟動台灣網路出口代理通道（WebRTC DataChannel）");
+    })();
+  }, [
+    state.localDevice?.role,
+    state.localDevice?.deviceId,
+    state.currentPairing?.status,
+    state.currentPairing?.id,
+    state.activeSessions,
+    serverUrl,
+    accessToken,
+    rtcBridge,
+  ]);
 
   // Auto-start host remote desktop control when controller opens a DESKTOP session
   // and the host has NOT manually turned off computer sharing.
@@ -531,7 +751,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.4.0
+                v0.5.0
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -854,7 +1074,20 @@ export function App() {
             <NetworkDiagnosticsPage
               config={gatewayConfig}
               killSwitch={killSwitch}
-              transportPath={null}
+              egressMode={egressMode}
+              onEgressModeChange={setEgressMode}
+              isPairedController={
+                state.localDevice?.role === "CONTROLLER" &&
+                state.currentPairing?.status === "ACTIVE"
+              }
+              rtcConnectionState={rtcConnectionState}
+              dataChannelState={dataChannelState}
+              proxyExitIp={proxyExitIp}
+              proxyLastResponse={proxyLastResponse}
+              proxyBusy={proxyBusy}
+              onConnectWebRtcProxy={() => startControllerSession("GATEWAY")}
+              onSendProxyTest={handleSendProxyTest}
+              transportPath={dataChannelState === "open" ? "RELAY" : null}
               exitIp={detectedExitIp}
               dnsLeakStatus="PENDING"
               windowsNatHealthy={false}

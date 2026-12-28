@@ -42,10 +42,11 @@
 - [ ] **T-16b 實際 WireGuard 隧道與 UDP Relay 部署實測**：需搭配支援 UDP 的 VPS 中繼節點（`services/relay`）完成整機台灣出口 IP 流量接管
 
 - [x] **T-20a 優化切分頁自動連線、重連按鈕與受控端重試（v0.4.0）**：切到「遠端桌面預覽」自動建立 `DESKTOP` 連線、新增「重新連線桌面」按鈕、改善 `ICE: new` 提示、受控端取消分享視窗後可正常重試
+- [x] **T-20b 雙出口模式選擇、WebRTC DataChannel 內建代理與日期時間顯示（v0.5.0）**：支援切換「WebRTC DataChannel 內建代理（免 VPS）」與「WireGuard VPN（需 VPS）」；新增 `fetch_egress_url` 安全代理測試、台北端無頭自動接聽 `GATEWAY` 與 `#id` 改顯示完整日期時間
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶測試 `v0.4.0`（含右上角「檢測目前出口 IP」、「檢查 WireGuard / NAT 環境」）後整理其餘優化項目
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.5.0` 的「透過台北查詢出口 IP」與其他優化回饋
 
 ## 待辦項目（BACKLOG）
 

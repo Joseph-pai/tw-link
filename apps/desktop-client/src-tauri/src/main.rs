@@ -90,6 +90,69 @@ fn get_gateway_environment() -> GatewayEnvironmentInfo {
     }
 }
 
+/// Executes an HTTP/HTTPS GET from the Taipei host using the OS `curl` binary
+/// for WebRTC DataChannel egress testing. Blocks loopback and private LAN hosts.
+#[tauri::command]
+fn fetch_egress_url(url: String) -> Result<String, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("Only http:// or https:// URLs are allowed".to_string());
+    }
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    let host = without_scheme
+        .split(['/', '?', '#', ':'])
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    let forbidden = host.is_empty()
+        || host == "localhost"
+        || host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || host.starts_with("169.254.")
+        || host.starts_with("0.")
+        || host == "::1";
+    if forbidden {
+        return Err("Blocked private or loopback destination".to_string());
+    }
+
+    let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let output = std::process::Command::new(curl_bin)
+        .args([
+            "-sS",
+            "-L",
+            "--max-time",
+            "10",
+            "--max-filesize",
+            "65536",
+            "-w",
+            "\n__TWLINK_STATUS__:%{http_code}",
+            trimmed,
+        ])
+        .output()
+        .map_err(|e| format!("failed to execute {curl_bin}: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "request failed".to_string()
+        } else {
+            stderr
+        });
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    // Cap returned body to 16 KB so DataChannel messages stay small and fast.
+    if text.len() > 16_384 {
+        Ok(text.chars().take(16_384).collect())
+    } else {
+        Ok(text)
+    }
+}
+
 /// Generates a redacted WireGuard configuration template summary for validation.
 /// Private keys must never be logged or returned in plaintext diagnostics.
 #[tauri::command]
@@ -286,6 +349,7 @@ fn main() {
             get_app_version,
             get_gateway_environment,
             preview_gateway_template,
+            fetch_egress_url,
             inject_remote_input
         ])
         .run(tauri::generate_context!())
