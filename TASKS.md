@@ -46,10 +46,11 @@
 - [x] **T-20c 修復 DataChannel `closed` 競態與本機出口 IP `Load failed`（v0.5.1）**：**已實測成功！** 透過 WebRTC DataChannel 查詢台北出口 IP 回傳 `36.229.225.33`（`HTTP 200 · 980ms`）
 - [x] **T-20d 優化免 VPN 連線（v0.5.2）**：移除預設受阻的 Google STUN、將 TURN 置頂、`GATEWAY` 改為 `dataChannelOnly` offer
 - [x] **T-20e 恢復預設直連+中繼競速與即時握手診斷（v0.5.3）**：`forceRelayMode` 預設改回 `false`（`"all"`）、新增 `WebRtcDiagnostics` 即時顯示 offer/answer 與候選位址數量、切換桌面時清除舊提示
+- [x] **T-20f 彈窗放大／全螢幕／擴展螢幕與游標偏移修正（v0.6.0）**：連線後自動彈窗放大、支援縮放（自動／100%／125%／150%）、全螢幕與「擴展螢幕顯示」；修正 `object-fit: contain` 黑邊造成的游標垂直偏移，並新增「隱藏本機游標」選項
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.5.3`（免 VPN），依畫面診斷確認連線狀況
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.6.0` 游標重疊精度、彈窗／擴展螢幕與免 VPN 連線診斷
 
 ## 待辦項目（BACKLOG）
 

@@ -44,6 +44,81 @@ export const DEFAULT_DESKTOP_CAPABILITIES: DesktopCapabilities = {
   fileTransferEnabled: false,
 };
 
+export interface RectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes the exact rendered video box inside a container using `object-fit: contain`.
+ * Fixes cursor offset caused by black letterbox/pillarbox bars when the remote
+ * screen aspect ratio differs from the viewer container.
+ */
+export function computeVideoContentRect(
+  container: RectLike,
+  videoWidth: number,
+  videoHeight: number
+): RectLike {
+  if (
+    container.width <= 0 ||
+    container.height <= 0 ||
+    videoWidth <= 0 ||
+    videoHeight <= 0
+  ) {
+    return container;
+  }
+  const containerRatio = container.width / container.height;
+  const videoRatio = videoWidth / videoHeight;
+
+  if (videoRatio > containerRatio) {
+    // Letterboxed (black bars on top and bottom)
+    const renderedHeight = container.width / videoRatio;
+    const offsetY = (container.height - renderedHeight) / 2;
+    return {
+      left: container.left,
+      top: container.top + offsetY,
+      width: container.width,
+      height: renderedHeight,
+    };
+  }
+
+  // Pillarboxed (black bars on left and right)
+  const renderedWidth = container.height * videoRatio;
+  const offsetX = (container.width - renderedWidth) / 2;
+  return {
+    left: container.left + offsetX,
+    top: container.top,
+    width: renderedWidth,
+    height: container.height,
+  };
+}
+
+/**
+ * Maps a client pointer position to normalized [0..1] coordinates relative to
+ * the actual rendered video frame (excluding letterbox/pillarbox bars).
+ */
+export function mapClientPointToVideoNormalized(
+  clientX: number,
+  clientY: number,
+  container: RectLike,
+  videoWidth: number,
+  videoHeight: number
+): { normX: number; normY: number } | null {
+  const content = computeVideoContentRect(container, videoWidth, videoHeight);
+  if (content.width <= 0 || content.height <= 0) return null;
+  const normX = Math.max(
+    0,
+    Math.min(1, Number(((clientX - content.left) / content.width).toFixed(4)))
+  );
+  const normY = Math.max(
+    0,
+    Math.min(1, Number(((clientY - content.top) / content.height).toFixed(4)))
+  );
+  return { normX, normY };
+}
+
 export interface ScreenGeometry {
   logicalWidth: number;
   logicalHeight: number;

@@ -2,6 +2,17 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.6.0] - 2026-12-28
+
+### Added & Fixed
+- **Pop-out, zoomable, fullscreen & extended-screen remote viewer**:
+  - `RemoteDesktopViewer.tsx` now auto-opens in a full-viewport pop-out modal once connected (with toggle back to inline view).
+  - Added zoom selector (`自動適應` / `100%` / `125%` / `150%`), OS **Fullscreen** button (`requestFullscreen()`), and **「擴展螢幕顯示」** button that opens a dedicated window suitable for a second monitor.
+- **Fixed vertical cursor offset (letterbox/pillarbox calibration)**:
+  - Added `computeVideoContentRect` and `mapClientPointToVideoNormalized` in `webrtc-protocol.ts` so normalized pointer coordinates are computed strictly against the rendered video frame (`videoWidth` / `videoHeight`) rather than the outer black container.
+  - Added optional **「隱藏本機游標」** toggle.
+- **Version bump**: Updated workspace version and UI badge to `v0.6.0`.
+
 ## [v0.5.3] - 2026-12-28
 
 ### Fixed & Improved

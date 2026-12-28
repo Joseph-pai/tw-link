@@ -3,8 +3,10 @@ import { describe, it } from "node:test";
 import {
   DEFAULT_DESKTOP_CAPABILITIES,
   VIDEO_PRESETS,
+  computeVideoContentRect,
   handleHostAbort,
   isInputEventAllowed,
+  mapClientPointToVideoNormalized,
   mapNormalizedToScreen,
   startViewerSession,
 } from "../src/services/webrtc-protocol.ts";
@@ -83,5 +85,33 @@ describe("Phase 4 WebRTC remote desktop protocol", () => {
     assert.equal(aborted.status, "ABORTED_BY_HOST");
     assert.equal(aborted.hasValidToken, false);
     assert.equal(aborted.transportPath, null);
+  });
+
+  it("maps pointer accurately inside letterboxed and pillarboxed video frames", () => {
+    // Container 800x600 (4:3), remote video 1600x900 (16:9) -> letterboxed 800x450 at top=75
+    const letterbox = computeVideoContentRect(
+      { left: 0, top: 0, width: 800, height: 600 },
+      1600,
+      900
+    );
+    assert.deepEqual(letterbox, { left: 0, top: 75, width: 800, height: 450 });
+
+    // Top edge of actual video frame (y=75) must map to normY=0, not 75/600=0.125
+    const topEdge = mapClientPointToVideoNormalized(
+      400,
+      75,
+      { left: 0, top: 0, width: 800, height: 600 },
+      1600,
+      900
+    );
+    assert.deepEqual(topEdge, { normX: 0.5, normY: 0 });
+
+    // Container 1600x900 (16:9), remote video 1440x900 (16:10) -> pillarboxed 1440x900 at left=80
+    const pillarbox = computeVideoContentRect(
+      { left: 0, top: 0, width: 1600, height: 900 },
+      1440,
+      900
+    );
+    assert.deepEqual(pillarbox, { left: 80, top: 0, width: 1440, height: 900 });
   });
 });

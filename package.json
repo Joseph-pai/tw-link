@@ -1,6 +1,6 @@
 {
   "name": "taiwanlink",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "private": true,
   "description": "TaiwanLink (TW-SH) cross-region remote desktop and WireGuard gateway system",
   "packageManager": "pnpm@10.18.1",
