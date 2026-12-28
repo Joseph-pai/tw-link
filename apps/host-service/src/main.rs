@@ -1,3 +1,9 @@
+mod desktop;
+
 fn main() {
-    println!("TaiwanLink Host Service (Phase 0 skeleton - Windows implementation starts in Phase 4/5)");
+    let state = desktop::DesktopHostState::idle();
+    println!(
+        "TaiwanLink Host Service (Phase 4 skeleton - being_controlled={})",
+        state.being_controlled
+    );
 }
