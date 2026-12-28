@@ -38,6 +38,8 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'x86_64-apple-darwin' || '' }}
 
       - name: Install workspace JS dependencies
         run: pnpm install --no-frozen-lockfile
@@ -60,15 +62,18 @@ jobs:
           node ../../scripts/generate-ci-icon.cjs app-icon.png
           pnpm exec tauri icon app-icon.png --output src-tauri/icons
 
-      - name: Build Tauri installer (macOS DMG / Windows EXE)
+      - name: Build Tauri installer (macOS Intel DMG / Windows EXE)
         working-directory: apps/desktop-client
-        run: pnpm exec tauri build --bundles ${{ matrix.platform == 'macos' && 'dmg' || 'nsis' }}
+        run: >-
+          pnpm exec tauri build
+          --bundles ${{ matrix.platform == 'macos' && 'dmg' || 'nsis' }}
+          ${{ matrix.platform == 'macos' && '--target x86_64-apple-darwin' || '' }}
 
-      - name: Upload macOS DMG artifact
+      - name: Upload macOS Intel DMG artifact
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
-          name: TaiwanLink-Shanghai-macOS-DMG
+          name: TaiwanLink-Shanghai-macOS-Intel-DMG
           path: "**/bundle/dmg/*.dmg"
           if-no-files-found: error
 
