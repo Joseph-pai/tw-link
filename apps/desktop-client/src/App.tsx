@@ -23,6 +23,7 @@ import {
 } from "./services/webrtc-protocol";
 import type { DesktopSessionSnapshot } from "./services/webrtc-protocol";
 import { PollingSignalingClient } from "./services/polling-signaling";
+import { invokeRemoteInputInjection } from "./services/tauri-bridge";
 import {
   DEFAULT_STUN_ICE_SERVERS,
   WebRtcPollingBridge,
@@ -358,6 +359,11 @@ export function App() {
         peerDeviceId: state.currentPairing.controller_device_id,
         iceServers,
         onConnectionState: (connState) => setRtcConnectionState(connState),
+        onDataChannelMessage: (raw) => {
+          void invokeRemoteInputInjection(raw).catch(() => {
+            // Silently ignore rejected capabilities or non-Tauri runtime.
+          });
+        },
       });
       bridge.addLocalMediaStream(stream);
       bridge.startPolling();
@@ -437,7 +443,15 @@ export function App() {
             style={{ objectFit: "cover", background: "transparent" }}
           />
           <div>
-            <h1 className="tw-title">{t.appTitle}</h1>
+            <h1 className="tw-title">
+              {t.appTitle}{" "}
+              <span
+                className="tw-badge"
+                style={{ fontSize: 11, verticalAlign: "middle" }}
+              >
+                v0.2.0
+              </span>
+            </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
           </div>
         </div>
@@ -787,12 +801,10 @@ export function App() {
               onPresetChange={(preset) =>
                 setDesktopSnapshot((prev) => ({ ...prev, preset }))
               }
-              onSendPointer={(normX, normY) => {
-                rtcBridge?.sendControlMessage({
-                  type: "pointer_move",
-                  normX,
-                  normY,
-                });
+              onSendInput={(event) => {
+                rtcBridge?.sendControlMessage(
+                  event as unknown as Record<string, unknown>
+                );
               }}
               onDisconnect={() => {
                 if (api && state.localDevice && desktopSnapshot.sessionId) {

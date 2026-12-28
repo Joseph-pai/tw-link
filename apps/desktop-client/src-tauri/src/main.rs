@@ -1,13 +1,196 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde_json::Value;
+
 #[tauri::command]
 fn get_platform_info() -> &'static str {
     std::env::consts::OS
 }
 
+#[tauri::command]
+fn get_app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Injects an authorized remote input event (pointer move/click, wheel, keyboard)
+/// into the Taipei Windows desktop. Explicitly rejects clipboard_sync and
+/// file_transfer_offer while those high-risk capabilities remain disabled.
+#[tauri::command]
+fn inject_remote_input(event_json: String) -> Result<bool, String> {
+    let event: Value =
+        serde_json::from_str(&event_json).map_err(|e| format!("invalid input JSON: {e}"))?;
+    let event_type = event
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing event type".to_string())?;
+
+    match event_type {
+        "clipboard_sync" | "file_transfer_offer" => {
+            return Err(format!("capability disabled by security policy: {event_type}"));
+        }
+        "pointer_move" | "pointer_button" | "wheel" | "key" => {}
+        other => return Err(format!("unsupported input event type: {other}")),
+    }
+
+    #[cfg(windows)]
+    {
+        windows_input::inject(&event)?;
+        return Ok(true);
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = event;
+        Ok(false)
+    }
+}
+
+#[cfg(windows)]
+mod windows_input {
+    use serde_json::Value;
+
+    const SM_CXSCREEN: i32 = 0;
+    const SM_CYSCREEN: i32 = 1;
+
+    const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+    const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+    const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
+    const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
+    const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
+    const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
+    const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn SetCursorPos(x: i32, y: i32) -> i32;
+        fn mouse_event(dw_flags: u32, dx: u32, dy: u32, dw_data: i32, dw_extra_info: usize);
+        fn keybd_event(b_vk: u8, b_scan: u8, dw_flags: u32, dw_extra_info: usize);
+    }
+
+    fn map_norm_to_screen(norm_x: f64, norm_y: f64) -> (i32, i32) {
+        let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1) as f64;
+        let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1) as f64;
+        let cx = norm_x.clamp(0.0, 1.0);
+        let cy = norm_y.clamp(0.0, 1.0);
+        (
+            (cx * (width - 1.0)).round() as i32,
+            (cy * (height - 1.0)).round() as i32,
+        )
+    }
+
+    fn map_code_to_vk(code: &str) -> Option<u8> {
+        // Common DOM KeyboardEvent.code mappings to Win32 Virtual-Key codes.
+        if let Some(letter) = code.strip_prefix("Key") {
+            let b = letter.as_bytes();
+            if b.len() == 1 && b[0].is_ascii_uppercase() {
+                return Some(b[0]);
+            }
+        }
+        if let Some(digit) = code.strip_prefix("Digit") {
+            let b = digit.as_bytes();
+            if b.len() == 1 && b[0].is_ascii_digit() {
+                return Some(b[0]);
+            }
+        }
+        match code {
+            "Enter" | "NumpadEnter" => Some(0x0D),
+            "Backspace" => Some(0x08),
+            "Tab" => Some(0x09),
+            "Escape" => Some(0x1B),
+            "Space" => Some(0x20),
+            "ArrowLeft" => Some(0x25),
+            "ArrowUp" => Some(0x26),
+            "ArrowRight" => Some(0x27),
+            "ArrowDown" => Some(0x28),
+            "Delete" => Some(0x2E),
+            "Home" => Some(0x24),
+            "End" => Some(0x23),
+            "PageUp" => Some(0x21),
+            "PageDown" => Some(0x22),
+            "ShiftLeft" | "ShiftRight" => Some(0x10),
+            "ControlLeft" | "ControlRight" => Some(0x11),
+            "AltLeft" | "AltRight" => Some(0x12),
+            "MetaLeft" | "MetaRight" => Some(0x5B),
+            "Minus" => Some(0xBD),
+            "Equal" => Some(0xBB),
+            "Comma" => Some(0xBC),
+            "Period" => Some(0xBE),
+            "Slash" => Some(0xBF),
+            "Semicolon" => Some(0xBA),
+            "Quote" => Some(0xDE),
+            "BracketLeft" => Some(0xDB),
+            "BracketRight" => Some(0xDD),
+            "Backslash" => Some(0xDC),
+            "Backquote" => Some(0xC0),
+            _ => None,
+        }
+    }
+
+    pub fn inject(event: &Value) -> Result<(), String> {
+        let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+        match kind {
+            "pointer_move" => {
+                let nx = event.get("normX").and_then(Value::as_f64).unwrap_or(0.0);
+                let ny = event.get("normY").and_then(Value::as_f64).unwrap_or(0.0);
+                let (x, y) = map_norm_to_screen(nx, ny);
+                unsafe {
+                    SetCursorPos(x, y);
+                }
+            }
+            "pointer_button" => {
+                let nx = event.get("normX").and_then(Value::as_f64).unwrap_or(0.0);
+                let ny = event.get("normY").and_then(Value::as_f64).unwrap_or(0.0);
+                let button = event.get("button").and_then(Value::as_str).unwrap_or("left");
+                let pressed = event.get("pressed").and_then(Value::as_bool).unwrap_or(false);
+                let (x, y) = map_norm_to_screen(nx, ny);
+                let flag = match (button, pressed) {
+                    ("left", true) => MOUSEEVENTF_LEFTDOWN,
+                    ("left", false) => MOUSEEVENTF_LEFTUP,
+                    ("right", true) => MOUSEEVENTF_RIGHTDOWN,
+                    ("right", false) => MOUSEEVENTF_RIGHTUP,
+                    ("middle", true) => MOUSEEVENTF_MIDDLEDOWN,
+                    ("middle", false) => MOUSEEVENTF_MIDDLEUP,
+                    _ => return Err(format!("unknown mouse button: {button}")),
+                };
+                unsafe {
+                    SetCursorPos(x, y);
+                    mouse_event(flag, 0, 0, 0, 0);
+                }
+            }
+            "wheel" => {
+                let dy = event.get("deltaY").and_then(Value::as_f64).unwrap_or(0.0);
+                // Invert browser deltaY to match Win32 WHEEL_DELTA sign (120 per notch).
+                let wheel_delta = (-dy).clamp(-2400.0, 2400.0).round() as i32;
+                unsafe {
+                    mouse_event(MOUSEEVENTF_WHEEL, 0, 0, wheel_delta, 0);
+                }
+            }
+            "key" => {
+                let code = event.get("code").and_then(Value::as_str).unwrap_or("");
+                let pressed = event.get("pressed").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(vk) = map_code_to_vk(code) {
+                    let flags = if pressed { 0 } else { KEYEVENTF_KEYUP };
+                    unsafe {
+                        keybd_event(vk, 0, flags, 0);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_platform_info])
+        .invoke_handler(tauri::generate_handler![
+            get_platform_info,
+            get_app_version,
+            inject_remote_input
+        ])
         .run(tauri::generate_context!())
         .expect("error while running TaiwanLink desktop application");
 }

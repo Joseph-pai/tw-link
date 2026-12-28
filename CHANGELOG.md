@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
+
+## [v0.2.0] - 2026-12-28
+
+### Added
+- **Remote input injection (`T-15`)**: Added zero-dependency Win32 `user32.dll` FFI command `inject_remote_input` in Tauri backend (`apps/desktop-client/src-tauri/src/main.rs`) supporting `pointer_move`, `pointer_button` (left/right/middle), `wheel`, and `key` events while strictly blocking `clipboard_sync` and `file_transfer_offer`.
+- **Full DataChannel input forwarding**: `RemoteDesktopViewer.tsx` now emits pointer move (throttled ~40Hz), mouse click/release, scroll wheel, and keyboard down/up events over WebRTC DataChannel to the Taipei Windows host.
+- **Tauri IPC bridge**: Added `apps/desktop-client/src/services/tauri-bridge.ts` (`invokeRemoteInputInjection`, `invokeGetAppVersion`).
+- **Versioning & Auto-Build CI**: Added `v0.2.0` version badge in UI header, bumped workspace versions to `0.2.0`, and updated `.github/workflows/build-installers.yml` to automatically build **Intel Mac DMG**, **Apple Silicon Mac DMG**, and **Windows single EXE** on every push to `main` and every `v*` tag.
+
+## [v0.1.0] - 2026-12-28
+
+### Added
+- Complete Phase 0–6 monorepo, protocol, control plane, PostgreSQL migrations (`001_init.sql`, `002_signaling_queue.sql`), and E2E tests.
+- Netlify Functions + Neon PostgreSQL deployment with HTTP polling signaling and Metered TURN relay (`ICE: connected` & live Taipei desktop viewing verified on Shanghai Intel Mac).
+- Dual-architecture macOS DMG (`x86_64` & `arm64`) and single Windows EXE installer bundling `taiwanlink-host-service.exe` and WebView2 bootstrapper.
+- Custom app icon (`icon/twlink.png`), explicit login/register tabs, device deduplication, revoke/remove button, inline unbind button, default-on auto desktop sharing with manual toggle, and live active mode display (`DESKTOP` vs `GATEWAY`).

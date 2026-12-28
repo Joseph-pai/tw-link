@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { VIDEO_PRESETS } from "../services/webrtc-protocol";
 import type {
   DesktopSessionSnapshot,
+  RemoteInputEvent,
   VideoPresetId,
 } from "../services/webrtc-protocol";
 
@@ -11,7 +12,13 @@ interface RemoteDesktopViewerProps {
   peerConnectionState?: string | null;
   onPresetChange: (preset: VideoPresetId) => void;
   onDisconnect: () => void;
-  onSendPointer?: (normX: number, normY: number) => void;
+  onSendInput?: (event: RemoteInputEvent) => void;
+}
+
+function mapMouseButton(button: number): "left" | "middle" | "right" {
+  if (button === 1) return "middle";
+  if (button === 2) return "right";
+  return "left";
 }
 
 export function RemoteDesktopViewer({
@@ -20,12 +27,13 @@ export function RemoteDesktopViewer({
   peerConnectionState = null,
   onPresetChange,
   onDisconnect,
-  onSendPointer,
+  onSendInput,
 }: RemoteDesktopViewerProps) {
   const [lastPointer, setLastPointer] = useState<{ x: number; y: number } | null>(
     null
   );
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastMoveSentRef = useRef<number>(0);
   const preset = VIDEO_PRESETS[snapshot.preset];
 
   useEffect(() => {
@@ -37,6 +45,24 @@ export function RemoteDesktopViewer({
       });
     }
   }, [remoteStream]);
+
+  const computeNormalizedPointer = (
+    clientX: number,
+    clientY: number,
+    el: HTMLElement
+  ): { normX: number; normY: number } | null => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const normX = Math.max(
+      0,
+      Math.min(1, Number(((clientX - rect.left) / rect.width).toFixed(4)))
+    );
+    const normY = Math.max(
+      0,
+      Math.min(1, Number(((clientY - rect.top) / rect.height).toFixed(4)))
+    );
+    return { normX, normY };
+  };
 
   return (
     <section className="tw-card" style={{ display: "grid", gap: 12 }}>
@@ -77,13 +103,72 @@ export function RemoteDesktopViewer({
       </div>
 
       <div
+        tabIndex={0}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return;
-          const normX = Number(((e.clientX - rect.left) / rect.width).toFixed(3));
-          const normY = Number(((e.clientY - rect.top) / rect.height).toFixed(3));
-          setLastPointer({ x: normX, y: normY });
-          onSendPointer?.(normX, normY);
+          const pt = computeNormalizedPointer(
+            e.clientX,
+            e.clientY,
+            e.currentTarget
+          );
+          if (!pt) return;
+          setLastPointer({ x: pt.normX, y: pt.normY });
+          // Throttle pointer_move to ~40Hz to keep DataChannel responsive over TURN.
+          const now = Date.now();
+          if (now - lastMoveSentRef.current >= 25) {
+            lastMoveSentRef.current = now;
+            onSendInput?.({ type: "pointer_move", normX: pt.normX, normY: pt.normY });
+          }
+        }}
+        onPointerDown={(e) => {
+          e.currentTarget.focus();
+          const pt = computeNormalizedPointer(
+            e.clientX,
+            e.clientY,
+            e.currentTarget
+          );
+          if (!pt) return;
+          onSendInput?.({
+            type: "pointer_button",
+            button: mapMouseButton(e.button),
+            pressed: true,
+            normX: pt.normX,
+            normY: pt.normY,
+          });
+        }}
+        onPointerUp={(e) => {
+          const pt = computeNormalizedPointer(
+            e.clientX,
+            e.clientY,
+            e.currentTarget
+          );
+          if (!pt) return;
+          onSendInput?.({
+            type: "pointer_button",
+            button: mapMouseButton(e.button),
+            pressed: false,
+            normX: pt.normX,
+            normY: pt.normY,
+          });
+        }}
+        onWheel={(e) => {
+          onSendInput?.({
+            type: "wheel",
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+          });
+        }}
+        onKeyDown={(e) => {
+          if (remoteStream) {
+            e.preventDefault();
+            onSendInput?.({ type: "key", code: e.code, pressed: true });
+          }
+        }}
+        onKeyUp={(e) => {
+          if (remoteStream) {
+            e.preventDefault();
+            onSendInput?.({ type: "key", code: e.code, pressed: false });
+          }
         }}
         style={{
           background: "#0d1117",
@@ -95,7 +180,9 @@ export function RemoteDesktopViewer({
           fontSize: 14,
           overflow: "hidden",
           userSelect: "none",
+          outline: "none",
           position: "relative",
+          cursor: remoteStream ? "crosshair" : "default",
         }}
       >
         {snapshot.status === "ABORTED_BY_HOST" ? (
@@ -103,13 +190,10 @@ export function RemoteDesktopViewer({
         ) : peerConnectionState === "failed" ? (
           <div style={{ textAlign: "center", padding: 20, maxWidth: 560 }}>
             <div style={{ color: "#ff7b72", fontWeight: 700, marginBottom: 8 }}>
-              WebRTC P2P 直連失敗（ICE: failed）
+              WebRTC 連線失敗（ICE: failed）
             </div>
             <div style={{ fontSize: 13, color: "#c9d1d9" }}>
-              信令已成功互通，但上海與台北之間的跨區 NAT／防火牆阻擋了純 P2P UDP 打洞。
-              請在 Netlify 環境變數設定 <code>TURN_URLS</code> 與{" "}
-              <code>TURN_USERNAME</code> / <code>TURN_CREDENTIAL</code>（或{" "}
-              <code>TURN_SHARED_SECRET</code>），系統就會自動改走加密 TURN 中繼傳送畫面。
+              請先確認雙端都是最新版本，並嘗試點擊「中斷桌面」後重新連線。若持續失敗，請檢查 TURN 憑證額度與兩端網路防火牆。
             </div>
           </div>
         ) : remoteStream ? (
@@ -127,7 +211,7 @@ export function RemoteDesktopViewer({
               {preset.fps}fps · {preset.preferredCodec}/{preset.fallbackCodec}）
             </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 8 }}>
-              請確認台北 Windows 端已點擊「<strong>開始分享桌面畫面（WebRTC P2P 實測）</strong>」並選擇要分享的螢幕
+              請確認台北 Windows 端已開啟「<strong>遠端操控電腦共享</strong>」並允許螢幕分享
             </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 6 }}>
               剪貼簿同步：{snapshot.capabilities.clipboardEnabled ? "開啟" : "預設關閉"}
@@ -139,6 +223,11 @@ export function RemoteDesktopViewer({
           </div>
         )}
       </div>
+      {remoteStream && (
+        <div className="tw-muted" style={{ fontSize: 12 }}>
+          已啟用遠端操控：點擊畫面即可滑鼠移動／左右鍵／滾輪／鍵盤操作台北電腦（剪貼簿與檔案傳輸預設關閉）。
+        </div>
+      )}
     </section>
   );
 }

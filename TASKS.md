@@ -33,12 +33,15 @@
 - [x] **T-17 接入 TURN 中繼伺服器**：已接入 Metered 新加坡 TURN（`sg.relay.metered.ca`），**上海↔台北雙端實測已成功達成 `ICE: connected`！**
 - [x] **T-17c 受控端預設自動受控、手動關閉電腦共享開關與即時連線模式顯示**：後端 `heartbeat` 回傳真實 `active_sessions`、新增 `POST /api/sessions/:id/stop`；受控端預設開啟「遠端操控電腦共享」（可手動關閉且不影響台灣網路出口），並即時顯示主控端正在「使用電腦程式」或「連線上網」
 
+- [x] **T-17b 修復 `ICE: connected` 黑畫面與重連 `ICE: failed`**：**已實測成功看到台北 Windows 桌面！**
+- [x] **T-15 台北 Windows 遠端鍵鼠操控（`SendInput` / `user32.dll` FFI）**：`src-tauri/src/main.rs` 新增 `inject_remote_input`（支援滑鼠移動、左右中鍵、滾輪與鍵盤按鍵，拒絕剪貼簿與檔案傳輸），前端 `RemoteDesktopViewer` 經 DataChannel 即時送出
+- [x] **T-19 版本管理與推送自動打包 CI**：升級至 `v0.2.0`、建立 `CHANGELOG.md`，並讓每次推送 `main` 或 `v*` tag 時 GitHub Actions 自動打包 Intel DMG、Apple Silicon DMG 與 Windows EXE
+
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-17b 修復 `ICE: connected` 黑畫面與重連 `ICE: failed`**：已補上 `recvonly` video transceiver、`ontrack` 無 `streams[0]` fallback、`<video muted>` + `play()`、舊訊號過濾、ICE candidate 排隊與主控端重連自動重建 `RTCPeerConnection`；待雙端新版實測畫面顯示
+- [ ] **T-15b 實機驗證遠端滑鼠點擊／打字操控**：安裝 `v0.2.0` 後由上海 Mac 操作台北 Windows 桌面程式
 
 ## 待辦項目（BACKLOG）
 
-- [ ] **T-15 台北 Windows 原生 DXGI 螢幕擷取與 `SendInput` 鍵鼠注入**：於 `apps/host-service` 實作並驗證 UAC / Session 0 限制
 - [ ] **T-16 WireGuard 虛擬網卡（Wintun）與 NAT 實機套用／回滾驗證**：完成上海端台灣出口 IP 實測與 DNS 洩漏檢測
 - [ ] **T-18 程式碼簽章與正式發版**：Windows Authenticode / macOS Apple 公證簽章
