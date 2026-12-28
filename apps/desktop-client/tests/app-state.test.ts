@@ -7,6 +7,7 @@ import {
   canSelectRole,
   createInitialDesktopState,
   isRoleSwitchLocked,
+  summarizeHostControlStatus,
 } from "../src/state/app-state.ts";
 import type { DesktopAppState } from "../src/state/app-state.ts";
 
@@ -93,5 +94,60 @@ describe("Phase 2 desktop app state", () => {
     assert.equal(unbound.peerDevice, null);
     assert.equal(unbound.connectionState, "IDLE");
     assert.equal(isRoleSwitchLocked(unbound), false);
+  });
+
+  it("defaults desktopSharingAllowed to true and summarizes active host control modes", () => {
+    const initial = createInitialDesktopState();
+    assert.equal(initial.desktopSharingAllowed, true);
+
+    const now = new Date().toISOString();
+    const standby = summarizeHostControlStatus([]);
+    assert.equal(standby.desktopActive, false);
+    assert.equal(standby.gatewayActive, false);
+
+    const gatewayOnly = summarizeHostControlStatus([
+      {
+        id: "s-gw",
+        pairing_id: "p-1",
+        mode: "GATEWAY",
+        status: "CONNECTED",
+        transport_path: "P2P",
+        token_expires_at: now,
+        started_at: now,
+        ended_at: null,
+        disconnect_reason: null,
+      },
+    ]);
+    assert.equal(gatewayOnly.gatewayActive, true);
+    assert.equal(gatewayOnly.desktopActive, false);
+    assert.ok(gatewayOnly.labelZh.includes("台灣網路出口"));
+
+    const both = summarizeHostControlStatus([
+      {
+        id: "s-gw",
+        pairing_id: "p-1",
+        mode: "GATEWAY",
+        status: "CONNECTED",
+        transport_path: "P2P",
+        token_expires_at: now,
+        started_at: now,
+        ended_at: null,
+        disconnect_reason: null,
+      },
+      {
+        id: "s-dt",
+        pairing_id: "p-1",
+        mode: "DESKTOP",
+        status: "CONNECTING",
+        transport_path: "RELAY",
+        token_expires_at: now,
+        started_at: now,
+        ended_at: null,
+        disconnect_reason: null,
+      },
+    ]);
+    assert.equal(both.desktopActive, true);
+    assert.equal(both.gatewayActive, true);
+    assert.ok(both.labelZh.includes("同時"));
   });
 });

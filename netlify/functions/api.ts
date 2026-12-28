@@ -242,6 +242,18 @@ export default async function handler(req: Request): Promise<Response> {
       });
     }
 
+    const stopSessionMatch = path.match(/^\/api\/sessions\/([^/]+)\/stop$/);
+    if (method === "POST" && stopSessionMatch?.[1]) {
+      const body = await readJson(req);
+      const devId = String(body.device_id ?? "");
+      return json(
+        200,
+        pg
+          ? await pg.stopSession(user.id, stopSessionMatch[1], devId)
+          : memStore.stopSession(user.id, stopSessionMatch[1], devId)
+      );
+    }
+
     if (method === "POST" && path === "/api/signaling/send") {
       const body = await readJson(req);
       const msg = {

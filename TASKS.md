@@ -31,6 +31,7 @@
 ---
 
 - [x] **T-17 接入 TURN 中繼伺服器**：已接入 Metered 新加坡 TURN（`sg.relay.metered.ca`），**上海↔台北雙端實測已成功達成 `ICE: connected`！**
+- [x] **T-17c 受控端預設自動受控、手動關閉電腦共享開關與即時連線模式顯示**：後端 `heartbeat` 回傳真實 `active_sessions`、新增 `POST /api/sessions/:id/stop`；受控端預設開啟「遠端操控電腦共享」（可手動關閉且不影響台灣網路出口），並即時顯示主控端正在「使用電腦程式」或「連線上網」
 
 ## 進行中（IN PROGRESS）
 

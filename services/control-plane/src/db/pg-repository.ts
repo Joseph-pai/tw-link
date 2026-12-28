@@ -297,7 +297,19 @@ export class PostgresControlPlaneRepository {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 404, "Device not found or revoked");
     }
     const pairing = await this.getCurrentPairing(ownerUserId, deviceId);
-    return { presence: "ONLINE" as const, pairing, active_sessions: [] };
+    let activeSessions: unknown[] = [];
+    if (pairing) {
+      const sessRes = await this.pool.query(
+        `SELECT id, pairing_id, mode, status, transport_path, token_expires_at, started_at, ended_at, disconnect_reason
+         FROM sessions
+         WHERE pairing_id = $1
+           AND status IN ('CONNECTING', 'CONNECTED', 'RECONNECTING')
+         ORDER BY started_at DESC`,
+        [pairing.id]
+      );
+      activeSessions = sessRes.rows;
+    }
+    return { presence: "ONLINE" as const, pairing, active_sessions: activeSessions };
   }
 
   async listAvailableHosts(ownerUserId: string): Promise<DeviceSummary[]> {
@@ -463,6 +475,33 @@ export class PostgresControlPlaneRepository {
       [id, pairingId, mode, hashToken(rawToken)]
     );
     return { session: res.rows[0], session_token: rawToken };
+  }
+
+  async stopSession(ownerUserId: string, sessionId: string, actorDeviceId: string) {
+    const res = await this.pool.query(
+      `UPDATE sessions s
+       SET status = 'DISCONNECTED',
+           ended_at = NOW(),
+           disconnect_reason = CASE WHEN p.host_device_id = $3 THEN 'HOST_ABORT' ELSE 'USER_STOP' END
+       FROM pairings p
+       JOIN devices d ON d.id = $3
+       WHERE s.id = $1
+         AND s.pairing_id = p.id
+         AND (p.controller_device_id = $3 OR p.host_device_id = $3)
+         AND d.owner_user_id = $2
+       RETURNING s.id, s.pairing_id, s.mode, s.status, s.transport_path, s.token_expires_at, s.started_at, s.ended_at, s.disconnect_reason`,
+      [sessionId, ownerUserId, actorDeviceId]
+    );
+    if (res.rows.length === 0) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 404, "Session not found");
+    }
+    await this.audit({
+      actor_user_id: ownerUserId,
+      actor_device_id: actorDeviceId,
+      target_id: sessionId,
+      action: "SESSION_STOP",
+    });
+    return res.rows[0];
   }
 
   async enqueueSignal(params: {

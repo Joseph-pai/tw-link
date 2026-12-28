@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import appIcon from "./assets/twlink.png";
 import { MESSAGES } from "./i18n/messages";
 import type { Locale } from "./i18n/messages";
@@ -33,7 +33,11 @@ import {
   createInitialDesktopState,
 } from "./state/app-state";
 import type { DesktopAppState, LocalDeviceProfile } from "./state/app-state";
-import type { Pairing, PlatformKind } from "../../../packages/protocol/src/types";
+import type {
+  Pairing,
+  PlatformKind,
+  Session,
+} from "../../../packages/protocol/src/types";
 
 type ActiveTab = "HOME" | "DESKTOP" | "DIAGNOSTICS" | "DEPENDENCIES";
 
@@ -41,6 +45,7 @@ const STORAGE_KEYS = {
   serverUrl: "twlink.serverUrl",
   accessToken: "twlink.accessToken",
   localDevice: "twlink.localDevice",
+  desktopSharingAllowed: "twlink.desktopSharingAllowed",
 };
 
 export function detectPlatform(): PlatformKind {
@@ -86,12 +91,15 @@ export function App() {
   );
   const [state, setState] = useState<DesktopAppState>(() => {
     const saved = loadStoredDevice();
+    const savedAllow = localStorage.getItem(STORAGE_KEYS.desktopSharingAllowed);
     return {
       ...createInitialDesktopState(),
       initialized: Boolean(saved),
       localDevice: saved,
+      desktopSharingAllowed: savedAllow === null ? true : savedAllow === "true",
     };
   });
+  const autoStartedDesktopSessionRef = useRef<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -151,7 +159,13 @@ export function App() {
           }
         );
         if (!hb.ok) return;
-        const hbData = (await hb.json()) as { pairing: Pairing | null };
+        const hbData = (await hb.json()) as {
+          pairing: Pairing | null;
+          active_sessions?: Session[];
+        };
+        const activeSessions = Array.isArray(hbData.active_sessions)
+          ? hbData.active_sessions
+          : [];
 
         let hosts = state.availableHosts;
         let peerDevice = state.peerDevice;
@@ -199,6 +213,7 @@ export function App() {
               currentPairing: hbData.pairing,
               peerDevice,
               availableHosts: hosts,
+              activeSessions,
             };
           });
         }
@@ -352,13 +367,54 @@ export function App() {
 
       stream.getVideoTracks()[0]?.addEventListener("ended", () => {
         stopAllRtcAndShare();
-        setState((prev) => applyHostAbortAll(prev));
+        void stopRemoteSessions("DESKTOP");
+        setState((prev) => ({
+          ...prev,
+          beingControlled: false,
+          activeSessions: prev.activeSessions.filter((s) => s.mode !== "DESKTOP"),
+        }));
         setStatusNotice("已停止分享台北桌面");
       });
     } catch (err) {
       setErrorNotice(err instanceof Error ? err.message : "無法啟動螢幕分享");
     }
   };
+
+  const stopRemoteSessions = async (mode?: "DESKTOP" | "GATEWAY") => {
+    if (!api || !state.localDevice) return;
+    const targets = state.activeSessions.filter((s) =>
+      mode ? s.mode === mode : true
+    );
+    await Promise.allSettled(
+      targets.map((s) => api.stopSession(s.id, state.localDevice!.deviceId))
+    );
+  };
+
+  // Auto-start host remote desktop control when controller opens a DESKTOP session
+  // and the host has NOT manually turned off computer sharing.
+  useEffect(() => {
+    if (
+      state.localDevice?.role !== "HOST" ||
+      state.currentPairing?.status !== "ACTIVE" ||
+      !state.desktopSharingAllowed ||
+      localShareStream
+    ) {
+      return;
+    }
+    const desktopSess = state.activeSessions.find(
+      (s) => s.mode === "DESKTOP" && s.status !== "DISCONNECTED" && s.status !== "FAILED"
+    );
+    if (desktopSess && autoStartedDesktopSessionRef.current !== desktopSess.id) {
+      autoStartedDesktopSessionRef.current = desktopSess.id;
+      void handleStartHostScreenShare();
+    }
+  }, [
+    state.localDevice?.role,
+    state.currentPairing?.status,
+    state.desktopSharingAllowed,
+    state.activeSessions,
+    localShareStream,
+  ]);
 
   const handleLogout = () => {
     stopAllRtcAndShare();
@@ -631,10 +687,48 @@ export function App() {
                 state={state}
                 sharingScreen={Boolean(localShareStream)}
                 rtcConnectionState={rtcConnectionState}
+                onToggleDesktopSharing={() => {
+                  const next = !state.desktopSharingAllowed;
+                  localStorage.setItem(
+                    STORAGE_KEYS.desktopSharingAllowed,
+                    String(next)
+                  );
+                  if (!next) {
+                    stopAllRtcAndShare();
+                    void stopRemoteSessions("DESKTOP");
+                    autoStartedDesktopSessionRef.current = null;
+                    setState((prev) => ({
+                      ...prev,
+                      desktopSharingAllowed: false,
+                      beingControlled: false,
+                      activeSessions: prev.activeSessions.filter(
+                        (s) => s.mode !== "DESKTOP"
+                      ),
+                    }));
+                    setStatusNotice(
+                      "已手動關閉電腦共享（不影響台灣網路出口功能）"
+                    );
+                  } else {
+                    setState((prev) => ({
+                      ...prev,
+                      desktopSharingAllowed: true,
+                    }));
+                    setStatusNotice(
+                      "已重新開啟電腦共享，主控端連線時將自動受控"
+                    );
+                  }
+                }}
                 onStartScreenShare={() => void handleStartHostScreenShare()}
                 onStopScreenShare={() => {
                   stopAllRtcAndShare();
-                  setState((prev) => applyHostAbortAll(prev));
+                  void stopRemoteSessions("DESKTOP");
+                  setState((prev) => ({
+                    ...prev,
+                    beingControlled: false,
+                    activeSessions: prev.activeSessions.filter(
+                      (s) => s.mode !== "DESKTOP"
+                    ),
+                  }));
                   setStatusNotice("已停止分享台北桌面");
                 }}
                 onAcceptPairing={() => {
@@ -663,6 +757,8 @@ export function App() {
                 }}
                 onAbortAll={() => {
                   stopAllRtcAndShare();
+                  void stopRemoteSessions();
+                  autoStartedDesktopSessionRef.current = null;
                   setState((prev) => applyHostAbortAll(prev));
                   setStatusNotice("已一鍵中止所有遠端控制工作階段");
                 }}
@@ -699,6 +795,12 @@ export function App() {
                 });
               }}
               onDisconnect={() => {
+                if (api && state.localDevice && desktopSnapshot.sessionId) {
+                  void api.stopSession(
+                    desktopSnapshot.sessionId,
+                    state.localDevice.deviceId
+                  );
+                }
                 rtcBridge?.close();
                 setRtcBridge(null);
                 setRemoteStream(null);
