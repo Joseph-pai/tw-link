@@ -20,6 +20,7 @@ import {
   invokePreviewGatewayTemplate,
 } from "../services/tauri-bridge";
 import type { GatewayEnvironmentInfo } from "../services/tauri-bridge";
+import type { WebRtcDiagnostics } from "../services/webrtc-session";
 
 interface NetworkDiagnosticsPageProps {
   config: GatewayClientConfig;
@@ -30,6 +31,7 @@ interface NetworkDiagnosticsPageProps {
   isPairedController?: boolean;
   rtcConnectionState?: string | null;
   dataChannelState?: string | null;
+  rtcDiagnostics?: WebRtcDiagnostics | null;
   proxyExitIp?: string | null;
   proxyLastResponse?: ProxyHttpResponse | null;
   proxyBusy?: boolean;
@@ -55,6 +57,7 @@ export function NetworkDiagnosticsPage({
   isPairedController = false,
   rtcConnectionState = null,
   dataChannelState = null,
+  rtcDiagnostics = null,
   proxyExitIp = null,
   proxyLastResponse = null,
   proxyBusy = false,
@@ -357,8 +360,30 @@ export function NetworkDiagnosticsPage({
             </pre>
           )}
 
+          {rtcDiagnostics && (
+            <div
+              className="tw-muted"
+              style={{
+                fontSize: 12,
+                background: "#fafbfc",
+                border: "1px solid #e1e4e8",
+                borderRadius: 6,
+                padding: "8px 10px",
+              }}
+            >
+              握手診斷：offer={rtcDiagnostics.offerSent ? "已送" : "否"} · answer=
+              {rtcDiagnostics.answerReceived ? "已收" : rtcDiagnostics.answerSent ? "已送" : "否"} ·
+              本機候選(host:{rtcDiagnostics.localCandidates.host} / srflx:
+              {rtcDiagnostics.localCandidates.srflx} / relay:
+              {rtcDiagnostics.localCandidates.relay}) · 遠端候選:
+              {rtcDiagnostics.remoteCandidates} · gathering:
+              {rtcDiagnostics.iceGatheringState} · ice:
+              {rtcDiagnostics.iceConnectionState}
+            </div>
+          )}
+
           <div className="tw-muted" style={{ fontSize: 12 }}>
-            說明：此模式直接複用已打通的 WebRTC + TURN 加密 DataChannel（<strong>免租 VPS、免設定路由器</strong>），由台北 Windows 端代為發出公網 HTTP/HTTPS 請求並回傳結果；安全限制禁止存取 <code>localhost</code> 或私網 IP。
+            說明：預設採用 <strong>直連 P2P + TURN 中繼同時競速</strong>（與遠端桌面相同）；若直連被擋才可手動切換「強制 TURN 中繼」。
           </div>
         </div>
       ) : (

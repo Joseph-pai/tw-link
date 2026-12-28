@@ -2,6 +2,14 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.5.3] - 2026-12-28
+
+### Fixed & Improved
+- **Restore default `iceTransportPolicy: "all"` for egress proxy**: Reverted `forceRelayMode` default to `false` so `GATEWAY` races direct P2P and TURN relay identically to Remote Desktop (manual toggle remains available).
+- **Live WebRTC handshake diagnostics**: Added `WebRtcDiagnostics` reporting `offerSent`, `answerSent`/`answerReceived`, local candidate counts (`host`/`srflx`/`relay`), remote candidates, `iceGatheringState`, and `iceConnectionState` in both `NetworkDiagnosticsPage.tsx` and `RemoteDesktopViewer.tsx`.
+- **Clean status banners on mode switch**: Switching into `DESKTOP` mode clears stale `GATEWAY` status notices.
+- **Version bump**: Updated workspace version and UI badge to `v0.5.3`.
+
 ## [v0.5.2] - 2026-12-28
 
 ### Fixed & Improved

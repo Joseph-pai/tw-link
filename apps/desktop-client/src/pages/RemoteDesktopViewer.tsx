@@ -5,11 +5,13 @@ import type {
   RemoteInputEvent,
   VideoPresetId,
 } from "../services/webrtc-protocol";
+import type { WebRtcDiagnostics } from "../services/webrtc-session";
 
 interface RemoteDesktopViewerProps {
   snapshot: DesktopSessionSnapshot;
   remoteStream?: MediaStream | null;
   peerConnectionState?: string | null;
+  rtcDiagnostics?: WebRtcDiagnostics | null;
   canReconnect?: boolean;
   onReconnect?: () => void;
   onPresetChange: (preset: VideoPresetId) => void;
@@ -27,6 +29,7 @@ export function RemoteDesktopViewer({
   snapshot,
   remoteStream = null,
   peerConnectionState = null,
+  rtcDiagnostics = null,
   canReconnect = false,
   onReconnect,
   onPresetChange,
@@ -241,6 +244,16 @@ export function RemoteDesktopViewer({
       {remoteStream && (
         <div className="tw-muted" style={{ fontSize: 12 }}>
           已啟用遠端操控：點擊畫面即可滑鼠移動／左右鍵／滾輪／鍵盤操作台北電腦（剪貼簿與檔案傳輸預設關閉）。
+        </div>
+      )}
+      {rtcDiagnostics && (
+        <div className="tw-muted" style={{ fontSize: 12 }}>
+          握手診斷：offer={rtcDiagnostics.offerSent ? "已送" : "否"} · answer=
+          {rtcDiagnostics.answerReceived ? "已收" : rtcDiagnostics.answerSent ? "已送" : "否"} ·
+          本機候選(host:{rtcDiagnostics.localCandidates.host} / srflx:
+          {rtcDiagnostics.localCandidates.srflx} / relay:
+          {rtcDiagnostics.localCandidates.relay}) · 遠端候選:
+          {rtcDiagnostics.remoteCandidates} · ice:{rtcDiagnostics.iceConnectionState}
         </div>
       )}
     </section>

@@ -6,6 +6,30 @@ export interface IceServerEntry {
   credential?: string;
 }
 
+export interface WebRtcDiagnostics {
+  signalingState: string;
+  iceGatheringState: string;
+  iceConnectionState: string;
+  offerSent: boolean;
+  answerSent: boolean;
+  answerReceived: boolean;
+  localCandidates: { host: number; srflx: number; relay: number };
+  remoteCandidates: number;
+}
+
+export function createEmptyWebRtcDiagnostics(): WebRtcDiagnostics {
+  return {
+    signalingState: "stable",
+    iceGatheringState: "new",
+    iceConnectionState: "new",
+    offerSent: false,
+    answerSent: false,
+    answerReceived: false,
+    localCandidates: { host: 0, srflx: 0, relay: 0 },
+    remoteCandidates: 0,
+  };
+}
+
 export interface WebRtcBridgeOptions {
   signaling: PollingSignalingClient;
   pairingId: string;
@@ -18,14 +42,15 @@ export interface WebRtcBridgeOptions {
    */
   staleSignalWindowMs?: number;
   /**
-   * Set to "relay" to bypass blocked direct UDP/STUN in strict mainland China
-   * networks (forces TURN / TURNS 443 TCP relay immediately).
+   * Set to "relay" to force TURN relay only; default "all" races direct P2P
+   * and TURN relay simultaneously.
    */
   iceTransportPolicy?: RTCIceTransportPolicy;
   onRemoteStream?: (stream: MediaStream) => void;
   onConnectionState?: (state: RTCPeerConnectionState) => void;
   onDataChannelState?: (state: RTCDataChannelState) => void;
   onDataChannelMessage?: (data: string) => void;
+  onDiagnostics?: (diag: WebRtcDiagnostics) => void;
 }
 
 export const DEFAULT_STUN_ICE_SERVERS: IceServerEntry[] = [
@@ -69,10 +94,23 @@ export class WebRtcPollingBridge {
   private pollTimer: number | null = null;
   private closed = false;
   private remoteStreamFallback: MediaStream | null = null;
+  private diag: WebRtcDiagnostics = createEmptyWebRtcDiagnostics();
 
   constructor(options: WebRtcBridgeOptions) {
     this.options = options;
     this.pc = this.createPeerConnection();
+  }
+
+  private emitDiagnostics() {
+    if (this.closed) return;
+    this.diag = {
+      ...this.diag,
+      signalingState: this.pc.signalingState,
+      iceGatheringState: this.pc.iceGatheringState,
+      iceConnectionState: this.pc.iceConnectionState,
+      localCandidates: { ...this.diag.localCandidates },
+    };
+    this.options.onDiagnostics?.(this.diag);
   }
 
   private createPeerConnection(): RTCPeerConnection {
@@ -84,7 +122,12 @@ export class WebRtcPollingBridge {
     });
 
     pc.onicecandidate = (event) => {
-      if (!event.candidate || this.closed) return;
+      if (!event.candidate || this.closed || this.pc !== pc) return;
+      const type = event.candidate.type;
+      if (type === "host") this.diag.localCandidates.host += 1;
+      else if (type === "srflx") this.diag.localCandidates.srflx += 1;
+      else if (type === "relay") this.diag.localCandidates.relay += 1;
+      this.emitDiagnostics();
       void this.options.signaling.sendSignal({
         pairing_id: this.options.pairingId,
         to_device_id: this.options.peerDeviceId,
@@ -92,6 +135,21 @@ export class WebRtcPollingBridge {
         event_type: "SIGNAL_ICE",
         payload: { candidate: event.candidate.toJSON() },
       });
+    };
+
+    pc.onicegatheringstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
+      this.emitDiagnostics();
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
+      this.emitDiagnostics();
+    };
+
+    pc.onsignalingstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
+      this.emitDiagnostics();
     };
 
     pc.ontrack = (event) => {
@@ -219,6 +277,8 @@ export class WebRtcPollingBridge {
       event_type: "SIGNAL_OFFER",
       payload: { sdp: offer },
     });
+    this.diag.offerSent = true;
+    this.emitDiagnostics();
   }
 
   async handleIncomingSignal(
@@ -250,13 +310,19 @@ export class WebRtcPollingBridge {
         event_type: "SIGNAL_ANSWER",
         payload: { sdp: answer },
       });
+      this.diag.answerSent = true;
+      this.emitDiagnostics();
     } else if (eventType === "SIGNAL_ANSWER" && payload.sdp) {
       if (this.pc.signalingState !== "have-local-offer") return;
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
       );
       await this.flushPendingCandidates();
+      this.diag.answerReceived = true;
+      this.emitDiagnostics();
     } else if (eventType === "SIGNAL_ICE" && payload.candidate) {
+      this.diag.remoteCandidates += 1;
+      this.emitDiagnostics();
       const cand = payload.candidate as RTCIceCandidateInit;
       if (!this.pc.remoteDescription) {
         this.pendingCandidates.push(cand);

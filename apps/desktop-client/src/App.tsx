@@ -37,6 +37,7 @@ import {
   DEFAULT_STUN_ICE_SERVERS,
   WebRtcPollingBridge,
 } from "./services/webrtc-session";
+import type { WebRtcDiagnostics } from "./services/webrtc-session";
 import {
   applyHostAbortAll,
   applyManualUnbind,
@@ -124,12 +125,14 @@ export function App() {
   const [rtcConnectionState, setRtcConnectionState] = useState<string | null>(null);
   const [dataChannelState, setDataChannelState] = useState<string | null>(null);
   const [rtcBridge, setRtcBridge] = useState<WebRtcPollingBridge | null>(null);
+  const [rtcDiagnostics, setRtcDiagnostics] = useState<WebRtcDiagnostics | null>(null);
   const [egressMode, setEgressMode] = useState<EgressMode>("WEBRTC_PROXY");
   const [proxyExitIp, setProxyExitIp] = useState<string | null>(null);
   const [proxyLastResponse, setProxyLastResponse] =
     useState<ProxyHttpResponse | null>(null);
   const [proxyBusy, setProxyBusy] = useState(false);
-  const [forceRelayMode, setForceRelayMode] = useState(true);
+  // Default to "all" so direct P2P and TURN relay race together (matches working Remote Desktop).
+  const [forceRelayMode, setForceRelayMode] = useState(false);
   const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
   const [detectedExitIp, setDetectedExitIp] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState(() =>
@@ -414,6 +417,7 @@ export function App() {
     setRemoteStream(null);
     setRtcConnectionState(null);
     setDataChannelState(null);
+    setRtcDiagnostics(null);
     if (localShareStream) {
       for (const track of localShareStream.getTracks()) {
         track.stop();
@@ -549,6 +553,9 @@ export function App() {
             onDataChannelState: (dcState) => {
               setDataChannelState(dcState);
             },
+            onDiagnostics: (diag) => {
+              setRtcDiagnostics(diag);
+            },
             onDataChannelMessage: (raw) => {
               handleIncomingDataChannelMessage(raw, bridge);
             },
@@ -563,6 +570,7 @@ export function App() {
             );
           });
           setRtcBridge(bridge);
+          setStatusNotice("正在建立遠端桌面連線...");
           setActiveTab("DESKTOP");
         } else if (mode === "GATEWAY") {
           setActiveTab("DIAGNOSTICS");
@@ -597,6 +605,9 @@ export function App() {
               },
               onDataChannelState: (dcState) => {
                 setDataChannelState(dcState);
+              },
+              onDiagnostics: (diag) => {
+                setRtcDiagnostics(diag);
               },
               onDataChannelMessage: (raw) => {
                 handleIncomingDataChannelMessage(raw, bridge);
@@ -689,6 +700,7 @@ export function App() {
         iceServers,
         onConnectionState: (connState) => setRtcConnectionState(connState),
         onDataChannelState: (dcState) => setDataChannelState(dcState),
+        onDiagnostics: (diag) => setRtcDiagnostics(diag),
         onDataChannelMessage: (raw) => {
           handleIncomingDataChannelMessage(raw, bridge);
         },
@@ -761,7 +773,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.5.2
+                v0.5.3
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1050,6 +1062,7 @@ export function App() {
               snapshot={desktopSnapshot}
               remoteStream={remoteStream}
               peerConnectionState={rtcConnectionState}
+              rtcDiagnostics={rtcDiagnostics}
               canReconnect={
                 state.localDevice?.role === "CONTROLLER" &&
                 state.currentPairing?.status === "ACTIVE"
@@ -1092,6 +1105,7 @@ export function App() {
               }
               rtcConnectionState={rtcConnectionState}
               dataChannelState={dataChannelState}
+              rtcDiagnostics={rtcDiagnostics}
               proxyExitIp={proxyExitIp}
               proxyLastResponse={proxyLastResponse}
               proxyBusy={proxyBusy}
