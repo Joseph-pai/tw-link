@@ -109,11 +109,16 @@ export function App() {
     });
   }, [serverUrl, accessToken]);
 
-  const saveServerUrl = (nextUrl: string) => {
-    setServerUrl(nextUrl);
-    localStorage.setItem(STORAGE_KEYS.serverUrl, nextUrl);
-    setErrorNotice(null);
-    setStatusNotice(nextUrl ? `已設定信令伺服器：${nextUrl}` : null);
+  const saveServerUrl = (nextUrl: string, silent = false) => {
+    const trimmed = nextUrl.trim().replace(/\/$/, "");
+    const normalized =
+      trimmed && !/^https?:\/\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
+    setServerUrl(normalized);
+    localStorage.setItem(STORAGE_KEYS.serverUrl, normalized);
+    if (!silent) {
+      setErrorNotice(null);
+      setStatusNotice(normalized ? `已設定信令伺服器：${normalized}` : null);
+    }
   };
 
   // Live HTTP polling loop for Netlify mode: heartbeat, available hosts, current pairing.

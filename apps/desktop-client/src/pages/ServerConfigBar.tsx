@@ -2,7 +2,7 @@ import { useState } from "react";
 
 interface ServerConfigBarProps {
   serverUrl: string;
-  onSave: (url: string) => void;
+  onSave: (url: string, silent?: boolean) => void;
 }
 
 export function ServerConfigBar({ serverUrl, onSave }: ServerConfigBarProps) {
@@ -25,8 +25,10 @@ export function ServerConfigBar({ serverUrl, onSave }: ServerConfigBarProps) {
           placeholder="https://your-tw-link.netlify.app"
           value={draft}
           onChange={(e) => {
-            setDraft(e.target.value);
+            const val = e.target.value;
+            setDraft(val);
             setSavedHint(false);
+            onSave(val, true);
           }}
           style={{
             flex: 1,
