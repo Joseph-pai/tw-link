@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VIDEO_PRESETS } from "../services/webrtc-protocol";
 import type {
   DesktopSessionSnapshot,
@@ -7,30 +7,35 @@ import type {
 
 interface RemoteDesktopViewerProps {
   snapshot: DesktopSessionSnapshot;
+  remoteStream?: MediaStream | null;
+  peerConnectionState?: string | null;
   onPresetChange: (preset: VideoPresetId) => void;
   onDisconnect: () => void;
+  onSendPointer?: (normX: number, normY: number) => void;
 }
 
 export function RemoteDesktopViewer({
   snapshot,
+  remoteStream = null,
+  peerConnectionState = null,
   onPresetChange,
   onDisconnect,
+  onSendPointer,
 }: RemoteDesktopViewerProps) {
   const [lastPointer, setLastPointer] = useState<{ x: number; y: number } | null>(
     null
   );
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const preset = VIDEO_PRESETS[snapshot.preset];
 
+  useEffect(() => {
+    if (videoRef.current && remoteStream) {
+      videoRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
+
   return (
-    <section
-      style={{
-        border: "1px solid #d0d7de",
-        borderRadius: 10,
-        padding: 16,
-        display: "grid",
-        gap: 12,
-      }}
-    >
+    <section className="tw-card" style={{ display: "grid", gap: 12 }}>
       <div
         style={{
           display: "flex",
@@ -42,8 +47,9 @@ export function RemoteDesktopViewer({
       >
         <div>
           <strong>WebRTC 遠端桌面</strong>{" "}
-          <span style={{ color: "#57606a", fontSize: 13 }}>
+          <span className="tw-muted">
             ({snapshot.status}
+            {peerConnectionState ? ` · ICE: ${peerConnectionState}` : ""}
             {snapshot.transportPath ? ` · ${snapshot.transportPath}` : ""})
           </span>
         </div>
@@ -60,7 +66,7 @@ export function RemoteDesktopViewer({
               </option>
             ))}
           </select>
-          <button type="button" onClick={onDisconnect}>
+          <button type="button" className="tw-btn" onClick={onDisconnect}>
             中斷桌面
           </button>
         </div>
@@ -70,10 +76,10 @@ export function RemoteDesktopViewer({
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) return;
-          setLastPointer({
-            x: Number(((e.clientX - rect.left) / rect.width).toFixed(3)),
-            y: Number(((e.clientY - rect.top) / rect.height).toFixed(3)),
-          });
+          const normX = Number(((e.clientX - rect.left) / rect.width).toFixed(3));
+          const normY = Number(((e.clientY - rect.top) / rect.height).toFixed(3));
+          setLastPointer({ x: normX, y: normY });
+          onSendPointer?.(normX, normY);
         }}
         style={{
           background: "#0d1117",
@@ -83,16 +89,25 @@ export function RemoteDesktopViewer({
           display: "grid",
           placeItems: "center",
           fontSize: 14,
+          overflow: "hidden",
           userSelect: "none",
+          position: "relative",
         }}
       >
         {snapshot.status === "ABORTED_BY_HOST" ? (
           <span>台北受控端已中止本次遠端控制</span>
+        ) : remoteStream ? (
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          />
         ) : (
-          <div style={{ textAlign: "center" }}>
+          <div style={{ textAlign: "center", padding: 16 }}>
             <div>
-              WebRTC 視訊畫布（{preset.width}×{preset.height} @ {preset.fps}fps ·{" "}
-              {preset.preferredCodec}/{preset.fallbackCodec}）
+              等待台北端 WebRTC 視訊串流（{preset.width}×{preset.height} @{" "}
+              {preset.fps}fps · {preset.preferredCodec}/{preset.fallbackCodec}）
             </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 6 }}>
               剪貼簿同步：{snapshot.capabilities.clipboardEnabled ? "開啟" : "預設關閉"}

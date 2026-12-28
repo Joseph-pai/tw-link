@@ -22,6 +22,11 @@ import {
   startViewerSession,
 } from "./services/webrtc-protocol";
 import type { DesktopSessionSnapshot } from "./services/webrtc-protocol";
+import { PollingSignalingClient } from "./services/polling-signaling";
+import {
+  DEFAULT_STUN_ICE_SERVERS,
+  WebRtcPollingBridge,
+} from "./services/webrtc-session";
 import {
   applyHostAbortAll,
   applyManualUnbind,
@@ -95,6 +100,9 @@ export function App() {
   const [desktopSnapshot, setDesktopSnapshot] = useState<DesktopSessionSnapshot>(
     () => createIdleDesktopViewer()
   );
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [rtcConnectionState, setRtcConnectionState] = useState<string | null>(null);
+  const [rtcBridge, setRtcBridge] = useState<WebRtcPollingBridge | null>(null);
   const [gatewayConfig] = useState(() => buildFullTunnelConfig());
   const [killSwitch, setKillSwitch] = useState(() =>
     updateKillSwitchState(false, false)
@@ -430,6 +438,32 @@ export function App() {
                             res.session_token
                           )
                         );
+                        rtcBridge?.close();
+                        const signaling = new PollingSignalingClient({
+                          baseUrl: serverUrl,
+                          getToken: () => accessToken,
+                          pollIntervalMs: 2000,
+                        });
+                        const bridge = new WebRtcPollingBridge({
+                          signaling,
+                          pairingId: state.currentPairing!.id,
+                          localDeviceId: state.localDevice!.deviceId,
+                          peerDeviceId: state.currentPairing!.host_device_id,
+                          iceServers: DEFAULT_STUN_ICE_SERVERS,
+                          onRemoteStream: (stream) => {
+                            setRemoteStream(stream);
+                            setDesktopSnapshot((prev) => ({
+                              ...prev,
+                              status: "STREAMING",
+                            }));
+                          },
+                          onConnectionState: (connState) => {
+                            setRtcConnectionState(connState);
+                          },
+                        });
+                        bridge.startPolling();
+                        void bridge.createAndSendOffer();
+                        setRtcBridge(bridge);
                         setActiveTab("DESKTOP");
                       }
                     })
@@ -494,10 +528,23 @@ export function App() {
           {activeTab === "DESKTOP" && (
             <RemoteDesktopViewer
               snapshot={desktopSnapshot}
+              remoteStream={remoteStream}
+              peerConnectionState={rtcConnectionState}
               onPresetChange={(preset) =>
                 setDesktopSnapshot((prev) => ({ ...prev, preset }))
               }
+              onSendPointer={(normX, normY) => {
+                rtcBridge?.sendControlMessage({
+                  type: "pointer_move",
+                  normX,
+                  normY,
+                });
+              }}
               onDisconnect={() => {
+                rtcBridge?.close();
+                setRtcBridge(null);
+                setRemoteStream(null);
+                setRtcConnectionState(null);
                 setDesktopSnapshot(createIdleDesktopViewer());
                 setActiveTab("HOME");
               }}

@@ -1,0 +1,40 @@
+# TaiwanLink（TW-SH）開發與實測任務追蹤表 (TASKS)
+
+- 更新日期：2026-12-28
+- 遠端倉庫：`https://github.com/Joseph-pai/tw-link`
+- 部署網址：`https://tw-link.netlify.app`（Netlify Functions + Neon PostgreSQL + 免費公共 STUN）
+
+---
+
+## 已完成項目（DONE）
+
+- [x] **T-01 規格整合**：合併原始兩份規格書，定案 WireGuard + 自建 WebRTC +「斷線不解綁、手動解綁才釋放」（`docs/DEVELOPMENT_SPEC.md`）
+- [x] **T-02 Phase 0 Monorepo 與文件**：Tauri 2 + React + TS 骨架、Rust workspace、架構／ADR／風險文件（`cd177f4`）
+- [x] **T-03 Phase 1 共用協定與控制平面**：`packages/protocol`、`services/control-plane`、PostgreSQL `001_init.sql`（Partial Unique Index 1:1 排他鎖）與 12 項測試（`b249bdb`）
+- [x] **T-04 Phase 2 桌面 UI 與身分抽象**：`zh-Hant`/`en` 多語系、Rust `SecureSecretStore`（私鑰遮蔽）、設定精靈與主控／受控主畫面（`aed37fc`）
+- [x] **T-05 Phase 3 P2P / Relay 協商核心**：`connection-core`（指數退避）、`wireguard-adapter`、`coturn` 設定與 HMAC TURN 憑證（`609fc0a`）
+- [x] **T-06 Phase 4 遠端桌面協定與 UI**：720p/1080p H.264/VP8 預設、DPI 映射、剪貼簿／檔案傳輸預設關閉、一鍵中止（`dcd9c73`）
+- [x] **T-07 Phase 5 WireGuard Gateway 政策**：`platform-windows` NAT 備份回滾、IPv4 Full/Split Tunnel、IPv6 警示、DNS 洩漏檢測、Kill Switch（`666105d`）
+- [x] **T-08 Phase 6 E2E 測試、Docker 與文件**：`tests/e2e-lifecycle.test.ts`、Docker Compose、CI workflow、`USER_GUIDE.md` / `DEPLOYMENT.md` / `SECURITY.md`（`85ae89b`）
+- [x] **T-09 單一安裝包與雙架構 DMG CI**：GitHub Actions 自動產出 Intel Mac `.dmg`、Apple Silicon Mac `.dmg`、Windows 單一 `.exe`（內建 Host Service sidecar 與 WebView2 引導）（`f25b28d`, `060947a`）
+- [x] **T-10 Netlify + Neon PostgreSQL 實機部署與接線**：`002_signaling_queue.sql`、`pg-repository.ts`、無狀態 HMAC Token、`CORS 204` 修復、CSP 修復（`6e60936`, `bff0144`, `8ec571d`, `d94005f`）
+- [x] **T-11 品牌圖標與註冊登入流程驗證**：套用 `icon/twlink.png`、明確登入／註冊分頁與錯誤提示；**上海 Intel Mac 已實測註冊成功（`SH-MacBook-01`）**（`abb53a4`, `87719e0`）
+
+---
+
+## 進行中（IN PROGRESS）
+
+- [x] **T-12 真實 WebRTC P2P 信令橋接**：已建立 `webrtc-session.ts`（Netlify `/api/signaling/send` + `/api/signaling/poll`、免費公共 STUN、SDP Offer/Answer、ICE 交換與 DataChannel 傳送），並整合至 `App.tsx`
+- [x] **T-13 即時遠端桌面視訊播放元件**：`RemoteDesktopViewer.tsx` 已接入真實 `<video>` 元素播放 `MediaStream`、顯示 ICE 狀態並回傳正規化滑鼠座標
+
+---
+
+## 進行中（IN PROGRESS）
+
+- [ ] **T-14 台北 Windows `.exe` 實機配對測試**：與上海 `SH-MacBook-01` 使用同一帳號登入，驗證「發起配對 → 同意 → 斷線保留 → 手動解綁」
+
+## 待辦項目（BACKLOG）
+- [ ] **T-15 台北 Windows 原生 DXGI 螢幕擷取與 `SendInput` 鍵鼠注入**：於 `apps/host-service` 實作並驗證 UAC / Session 0 限制
+- [ ] **T-16 WireGuard 虛擬網卡（Wintun）與 NAT 實機套用／回滾驗證**：完成上海端台灣出口 IP 實測與 DNS 洩漏檢測
+- [ ] **T-17 嚴格 NAT 備援（TURN / Encrypted Relay）**：實測兩岸寬頻直連成功率，視需要接入 Cloudflare Calls TURN 或自架 `coturn`
+- [ ] **T-18 程式碼簽章與正式發版**：Windows Authenticode / macOS Apple 公證簽章
