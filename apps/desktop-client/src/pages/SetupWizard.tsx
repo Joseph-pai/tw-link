@@ -107,9 +107,13 @@ export function SetupWizard({ t, platform, onComplete }: SetupWizardProps) {
       </div>
 
       <div style={{ marginBottom: 16 }}>
-        <strong>{t.stepDeviceName}</strong>
-        <label>
-          {t.deviceNameLabel}
+        <strong style={{ display: "block", marginBottom: 6 }}>
+          {t.stepDeviceName}
+        </strong>
+        <label style={{ display: "block" }}>
+          <span style={{ fontSize: 13, color: "#57606a" }}>
+            {t.deviceNameLabel}
+          </span>
           <input
             type="text"
             value={deviceName}

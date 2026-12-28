@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import appIcon from "./assets/twlink.png";
 import { MESSAGES } from "./i18n/messages";
 import type { Locale } from "./i18n/messages";
 import { ControllerHome } from "./pages/ControllerHome";
@@ -238,7 +239,12 @@ export function App() {
     <main className="tw-shell">
       <header className="tw-header">
         <div className="tw-brand">
-          <div className="tw-logo">TW</div>
+          <img
+            src={appIcon}
+            alt="TaiwanLink"
+            className="tw-logo"
+            style={{ objectFit: "cover", background: "transparent" }}
+          />
           <div>
             <h1 className="tw-title">{t.appTitle}</h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>

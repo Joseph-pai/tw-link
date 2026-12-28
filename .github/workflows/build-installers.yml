@@ -56,11 +56,9 @@ jobs:
           $conf.bundle | Add-Member -NotePropertyName "externalBin" -NotePropertyValue @("binaries/taiwanlink-host-service") -Force
           $conf | ConvertTo-Json -Depth 10 | Set-Content $confPath -Encoding UTF8
 
-      - name: Generate Tauri app icons
+      - name: Generate Tauri app icons from icon/twlink.png
         working-directory: apps/desktop-client
-        run: |
-          node ../../scripts/generate-ci-icon.cjs app-icon.png
-          pnpm exec tauri icon app-icon.png --output src-tauri/icons
+        run: pnpm exec tauri icon ../../icon/twlink.png --output src-tauri/icons
 
       - name: Build macOS Intel DMG (x86_64)
         if: matrix.platform == 'macos'
