@@ -101,6 +101,7 @@ export function App() {
     () => createIdleDesktopViewer()
   );
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [localShareStream, setLocalShareStream] = useState<MediaStream | null>(null);
   const [rtcConnectionState, setRtcConnectionState] = useState<string | null>(null);
   const [rtcBridge, setRtcBridge] = useState<WebRtcPollingBridge | null>(null);
   const [gatewayConfig] = useState(() => buildFullTunnelConfig());
@@ -153,16 +154,53 @@ export function App() {
         const hbData = (await hb.json()) as { pairing: Pairing | null };
 
         let hosts = state.availableHosts;
+        let peerDevice = state.peerDevice;
+
+        // Fetch all devices under this account to resolve friendly peer names.
+        const devsRes = await fetch(`${serverUrl}/api/devices`, {
+          headers: { authorization: `Bearer ${accessToken}` },
+        });
+        if (devsRes.ok) {
+          const allDevices = (await devsRes.json()) as Array<{
+            device_id: string;
+            device_name: string;
+            platform: "windows" | "macos";
+            app_version: string;
+            role: "UNASSIGNED" | "CONTROLLER" | "HOST";
+            presence: "ONLINE" | "OFFLINE";
+            last_seen_at: string;
+            revoked_at: string | null;
+          }>;
+          if (hbData.pairing) {
+            const peerId =
+              hbData.pairing.controller_device_id === localDevice.deviceId
+                ? hbData.pairing.host_device_id
+                : hbData.pairing.controller_device_id;
+            peerDevice = allDevices.find((d) => d.device_id === peerId) ?? null;
+          } else {
+            peerDevice = null;
+          }
+        }
+
         if (localDevice.role === "CONTROLLER" && !hbData.pairing) {
           hosts = await api.listAvailableHosts(localDevice.deviceId);
         }
 
         if (!cancelled) {
-          setState((prev) => ({
-            ...prev,
-            currentPairing: hbData.pairing,
-            availableHosts: hosts,
-          }));
+          setState((prev) => {
+            if (
+              prev.currentPairing?.status === "PENDING" &&
+              hbData.pairing?.status === "ACTIVE"
+            ) {
+              setStatusNotice("配對成功！對方已同意連線，現在可啟動遠端桌面或網路出口。");
+            }
+            return {
+              ...prev,
+              currentPairing: hbData.pairing,
+              peerDevice,
+              availableHosts: hosts,
+            };
+          });
         }
       } catch {
         // Keep last known pairing state; disconnect != unbind.
@@ -251,7 +289,63 @@ export function App() {
     }
   };
 
+  const stopAllRtcAndShare = () => {
+    rtcBridge?.close();
+    setRtcBridge(null);
+    setRemoteStream(null);
+    setRtcConnectionState(null);
+    if (localShareStream) {
+      for (const track of localShareStream.getTracks()) {
+        track.stop();
+      }
+      setLocalShareStream(null);
+    }
+  };
+
+  const handleStartHostScreenShare = async () => {
+    if (!serverUrl || !accessToken || !state.localDevice || !state.currentPairing) {
+      return;
+    }
+    setErrorNotice(null);
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30, max: 30 } },
+        audio: false,
+      });
+      stopAllRtcAndShare();
+      setLocalShareStream(stream);
+
+      const signaling = new PollingSignalingClient({
+        baseUrl: serverUrl,
+        getToken: () => accessToken,
+        pollIntervalMs: 2000,
+      });
+      const bridge = new WebRtcPollingBridge({
+        signaling,
+        pairingId: state.currentPairing.id,
+        localDeviceId: state.localDevice.deviceId,
+        peerDeviceId: state.currentPairing.controller_device_id,
+        iceServers: DEFAULT_STUN_ICE_SERVERS,
+        onConnectionState: (connState) => setRtcConnectionState(connState),
+      });
+      bridge.addLocalMediaStream(stream);
+      bridge.startPolling();
+      setRtcBridge(bridge);
+      setState((prev) => ({ ...prev, beingControlled: true }));
+      setStatusNotice("正在分享台北桌面（WebRTC P2P 等待上海端連線...）");
+
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        stopAllRtcAndShare();
+        setState((prev) => applyHostAbortAll(prev));
+        setStatusNotice("已停止分享台北桌面");
+      });
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : "無法啟動螢幕分享");
+    }
+  };
+
   const handleLogout = () => {
+    stopAllRtcAndShare();
     localStorage.removeItem(STORAGE_KEYS.accessToken);
     localStorage.removeItem(STORAGE_KEYS.localDevice);
     setAccessToken(null);
@@ -484,6 +578,14 @@ export function App() {
               <HostHome
                 t={t}
                 state={state}
+                sharingScreen={Boolean(localShareStream)}
+                rtcConnectionState={rtcConnectionState}
+                onStartScreenShare={() => void handleStartHostScreenShare()}
+                onStopScreenShare={() => {
+                  stopAllRtcAndShare();
+                  setState((prev) => applyHostAbortAll(prev));
+                  setStatusNotice("已停止分享台北桌面");
+                }}
                 onAcceptPairing={() => {
                   if (!api || !state.localDevice || !state.currentPairing) return;
                   void api
@@ -508,12 +610,17 @@ export function App() {
                       setErrorNotice(err instanceof Error ? err.message : "拒絕失敗")
                     );
                 }}
-                onAbortAll={() => setState((prev) => applyHostAbortAll(prev))}
+                onAbortAll={() => {
+                  stopAllRtcAndShare();
+                  setState((prev) => applyHostAbortAll(prev));
+                  setStatusNotice("已一鍵中止所有遠端控制工作階段");
+                }}
                 onUnbind={() => {
                   if (!api || !state.localDevice || !state.currentPairing) return;
                   void api
                     .unbindPairing(state.currentPairing.id, state.localDevice.deviceId)
                     .then(() => {
+                      stopAllRtcAndShare();
                       setState((prev) => applyManualUnbind(prev));
                       setStatusNotice("已手動解綁並釋放 1:1 鎖定");
                     })

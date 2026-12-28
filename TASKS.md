@@ -25,13 +25,14 @@
 ## 進行中（IN PROGRESS）
 
 - [x] **T-12 真實 WebRTC P2P 信令橋接**：已建立 `webrtc-session.ts`（Netlify `/api/signaling/send` + `/api/signaling/poll`、免費公共 STUN、SDP Offer/Answer、ICE 交換與 DataChannel 傳送），並整合至 `App.tsx`
-- [x] **T-13 即時遠端桌面視訊播放元件**：`RemoteDesktopViewer.tsx` 已接入真實 `<video>` 元素播放 `MediaStream`、顯示 ICE 狀態並回傳正規化滑鼠座標
+- [x] **T-13 即時遠端桌面視訊播放與螢幕分享通道**：`RemoteDesktopViewer.tsx` 接入 `<video>` 播放真實串流；`HostHome.tsx` 新增一鍵「開始分享桌面畫面（WebRTC P2P 實測）」與停止／中止控制
+- [x] **T-14 上海－台北雙端實機 1:1 配對驗證**：**已實測成功！** 上海 `SH-MacBook-01` 與台北 Windows 透過 Netlify + Neon PostgreSQL 完成註冊、清單顯示、發起配對與受控端同意（並修復配對成功提示與顯示友善設備名稱）
 
 ---
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-14 台北 Windows `.exe` 實機配對測試**：與上海 `SH-MacBook-01` 使用同一帳號登入，驗證「發起配對 → 同意 → 斷線保留 → 手動解綁」
+- [ ] **T-14b 上海－台北 WebRTC P2P 實時畫面測試**：台北端點擊「開始分享桌面畫面」、上海端點擊「連線 · 遠端桌面 (WebRTC)」，確認實際影像與延遲
 
 ## 待辦項目（BACKLOG）
 - [ ] **T-15 台北 Windows 原生 DXGI 螢幕擷取與 `SendInput` 鍵鼠注入**：於 `apps/host-service` 實作並驗證 UAC / Session 0 限制

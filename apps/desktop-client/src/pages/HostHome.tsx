@@ -4,6 +4,10 @@ import type { DesktopAppState } from "../state/app-state";
 interface HostHomeProps {
   t: Messages;
   state: DesktopAppState;
+  sharingScreen?: boolean;
+  rtcConnectionState?: string | null;
+  onStartScreenShare?: () => void;
+  onStopScreenShare?: () => void;
   onAcceptPairing: () => void;
   onRejectPairing: () => void;
   onAbortAll: () => void;
@@ -14,6 +18,10 @@ interface HostHomeProps {
 export function HostHome({
   t,
   state,
+  sharingScreen = false,
+  rtcConnectionState = null,
+  onStartScreenShare,
+  onStopScreenShare,
   onAcceptPairing,
   onRejectPairing,
   onAbortAll,
@@ -25,7 +33,7 @@ export function HostHome({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      {state.beingControlled && (
+      {(state.beingControlled || sharingScreen) && (
         <div
           style={{
             background: "#fff8c5",
@@ -35,46 +43,43 @@ export function HostHome({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
           }}
         >
-          <strong>{t.beingControlledBanner}</strong>
+          <strong>
+            {t.beingControlledBanner}
+            {rtcConnectionState ? `（ICE: ${rtcConnectionState}）` : ""}
+          </strong>
           <button
             type="button"
+            className="tw-btn tw-btn-danger"
             onClick={onAbortAll}
-            style={{
-              background: "#cf222e",
-              color: "#fff",
-              border: "none",
-              borderRadius: 6,
-              padding: "6px 12px",
-              cursor: "pointer",
-            }}
           >
             {t.abortAllSessions}
           </button>
         </div>
       )}
 
-      <section
-        style={{
-          border: "1px solid #d0d7de",
-          borderRadius: 10,
-          padding: 16,
-        }}
-      >
+      <section className="tw-card">
         <h2 style={{ marginTop: 0 }}>{t.currentPairing}</h2>
         {!pairing ? (
-          <p>{t.statusOnline}</p>
+          <p className="tw-muted">{t.statusOnline} — 等待上海主控端發起配對...</p>
         ) : pairing.status === "PENDING" ? (
           <div>
             <p>
-              {t.pairingPendingHost} ({peer?.device_name ?? pairing.controller_device_id})
+              {t.pairingPendingHost}（
+              <strong>{peer?.device_name ?? pairing.controller_device_id}</strong>）
             </p>
             <div style={{ display: "flex", gap: 12 }}>
-              <button type="button" onClick={onAcceptPairing}>
+              <button
+                type="button"
+                className="tw-btn tw-btn-primary"
+                onClick={onAcceptPairing}
+              >
                 {t.acceptPairing}
               </button>
-              <button type="button" onClick={onRejectPairing}>
+              <button type="button" className="tw-btn" onClick={onRejectPairing}>
                 {t.rejectPairing}
               </button>
             </div>
@@ -87,18 +92,46 @@ export function HostHome({
                 ? t.peerOfflineWaiting
                 : t.statusOnline}
             </p>
-            <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
-              <button type="button" onClick={onAbortAll}>
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+              {!sharingScreen ? (
+                <button
+                  type="button"
+                  className="tw-btn tw-btn-primary"
+                  onClick={onStartScreenShare}
+                >
+                  開始分享桌面畫面（WebRTC P2P 實測）
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="tw-btn"
+                  onClick={onStopScreenShare}
+                >
+                  停止分享桌面
+                </button>
+              )}
+              <button type="button" className="tw-btn" onClick={onAbortAll}>
                 {t.abortAllSessions}
               </button>
-              <button type="button" onClick={onUnbind} style={{ color: "#cf222e" }}>
+              <button
+                type="button"
+                className="tw-btn"
+                onClick={onUnbind}
+                style={{ color: "#cf222e" }}
+              >
                 {t.unbindButton}
               </button>
-              <button type="button" onClick={onRevoke} style={{ color: "#cf222e" }}>
+              <button
+                type="button"
+                className="tw-btn"
+                onClick={onRevoke}
+                style={{ color: "#cf222e" }}
+              >
                 {t.revokeDevice}
               </button>
             </div>
-            <p style={{ fontSize: 12, color: "#57606a", marginTop: 8 }}>
+            <p className="tw-muted" style={{ marginTop: 10 }}>
               {t.roleLockedHint}
             </p>
           </div>
