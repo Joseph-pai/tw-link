@@ -35,5 +35,5 @@ https://你的站名.netlify.app/health
 ## 步驟 4：填入 TaiwanLink 桌面程式
 開啟上海端（`.dmg`）與台北端（`.exe`），在頂端「**信令伺服器網址（Netlify）**」貼上 `https://你的站名.netlify.app` 並點擊「儲存網址」。
 
-> **提醒**：本模式在 Netlify Functions 入口已備妥完整 REST 與輪詢介面；若要在跨 Serverless 實例的正式環境持久化，請於下一步將 `netlify/functions/api.ts` 中的 `ControlPlaneStore` / `PollingSignalingQueue` 接到 `pg` 連線池查詢 `001_init.sql` 與 `002_signaling_queue.sql`。
-> 另外，Netlify 不支援 UDP 中繼；嚴格對稱型 NAT 環境下仍建議搭配 TURN 備援（如 Cloudflare Calls TURN）。
+> **已完成接線**：`netlify/functions/api.ts` 在偵測到 `DATABASE_URL` 時會自動連線 Neon PostgreSQL（`001_init.sql` 與 `002_signaling_queue.sql`），並使用無狀態 HMAC Token 支援跨 Serverless 冷啟動驗證。
+> **提醒**：Netlify 不支援 UDP 中繼；嚴格對稱型 NAT 環境下仍建議搭配 TURN 備援（如 Cloudflare Calls TURN）。

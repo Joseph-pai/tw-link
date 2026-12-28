@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MESSAGES } from "./i18n/messages";
 import type { Locale } from "./i18n/messages";
 import { ControllerHome } from "./pages/ControllerHome";
@@ -9,6 +9,7 @@ import { RemoteDesktopViewer } from "./pages/RemoteDesktopViewer";
 import { ServerConfigBar } from "./pages/ServerConfigBar";
 import { SetupDependenciesPanel } from "./pages/SetupDependenciesPanel";
 import { SetupWizard } from "./pages/SetupWizard";
+import { ControlPlaneApiClient } from "./services/api-client";
 import {
   buildFullTunnelConfig,
   recoverKillSwitchNetwork,
@@ -24,10 +25,16 @@ import {
   applyManualUnbind,
   createInitialDesktopState,
 } from "./state/app-state";
-import type { DesktopAppState } from "./state/app-state";
-import type { PlatformKind } from "../../../packages/protocol/src/types";
+import type { DesktopAppState, LocalDeviceProfile } from "./state/app-state";
+import type { Pairing, PlatformKind } from "../../../packages/protocol/src/types";
 
 type ActiveTab = "HOME" | "DESKTOP" | "DIAGNOSTICS" | "DEPENDENCIES";
+
+const STORAGE_KEYS = {
+  serverUrl: "twlink.serverUrl",
+  accessToken: "twlink.accessToken",
+  localDevice: "twlink.localDevice",
+};
 
 export function detectPlatform(): PlatformKind {
   if (typeof navigator === "undefined") {
@@ -47,13 +54,40 @@ export function getSupportedRoles(platform: PlatformKind | "unknown"): string[] 
   return [];
 }
 
+function loadStoredDevice(): LocalDeviceProfile | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.localDevice);
+    return raw ? (JSON.parse(raw) as LocalDeviceProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+function generateLocalPublicKeyPlaceholder(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function App() {
   const [locale, setLocale] = useState<Locale>("zh-Hant");
-  const [state, setState] = useState<DesktopAppState>(() =>
-    createInitialDesktopState()
+  const [serverUrl, setServerUrl] = useState<string>(() =>
+    localStorage.getItem(STORAGE_KEYS.serverUrl) ?? ""
   );
+  const [accessToken, setAccessToken] = useState<string | null>(() =>
+    localStorage.getItem(STORAGE_KEYS.accessToken)
+  );
+  const [state, setState] = useState<DesktopAppState>(() => {
+    const saved = loadStoredDevice();
+    return {
+      ...createInitialDesktopState(),
+      initialized: Boolean(saved),
+      localDevice: saved,
+    };
+  });
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(true);
-  const [serverUrl, setServerUrl] = useState("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("HOME");
   const [desktopSnapshot, setDesktopSnapshot] = useState<DesktopSessionSnapshot>(
     () => createIdleDesktopViewer()
@@ -66,6 +100,140 @@ export function App() {
   const t = MESSAGES[locale];
   const platform = detectPlatform();
 
+  const api = useMemo(() => {
+    if (!serverUrl) return null;
+    return new ControlPlaneApiClient({
+      baseUrl: serverUrl,
+      getToken: () => accessToken,
+    });
+  }, [serverUrl, accessToken]);
+
+  const saveServerUrl = (nextUrl: string) => {
+    setServerUrl(nextUrl);
+    localStorage.setItem(STORAGE_KEYS.serverUrl, nextUrl);
+    setErrorNotice(null);
+    setStatusNotice(nextUrl ? `已設定信令伺服器：${nextUrl}` : null);
+  };
+
+  // Live HTTP polling loop for Netlify mode: heartbeat, available hosts, current pairing.
+  useEffect(() => {
+    if (!api || !accessToken || !state.localDevice) return;
+    const localDevice = state.localDevice;
+    let cancelled = false;
+
+    const sync = async () => {
+      try {
+        const hb = await fetch(
+          `${serverUrl}/api/devices/${encodeURIComponent(localDevice.deviceId)}/heartbeat`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${accessToken}`,
+            },
+          }
+        );
+        if (!hb.ok) return;
+        const hbData = (await hb.json()) as { pairing: Pairing | null };
+
+        let hosts = state.availableHosts;
+        if (localDevice.role === "CONTROLLER" && !hbData.pairing) {
+          hosts = await api.listAvailableHosts(localDevice.deviceId);
+        }
+
+        if (!cancelled) {
+          setState((prev) => ({
+            ...prev,
+            currentPairing: hbData.pairing,
+            availableHosts: hosts,
+          }));
+        }
+      } catch {
+        // Keep last known pairing state; disconnect != unbind.
+      }
+    };
+
+    void sync();
+    const timer = window.setInterval(() => void sync(), 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [api, accessToken, serverUrl, state.localDevice?.deviceId, state.localDevice?.role]);
+
+  const handleSetupComplete = async (params: {
+    role: "UNASSIGNED" | "CONTROLLER" | "HOST";
+    email: string;
+    password: string;
+    deviceName: string;
+  }) => {
+    setErrorNotice(null);
+    setStatusNotice(null);
+
+    if (!serverUrl || !api) {
+      setErrorNotice("請先在上方貼上您的 Netlify 信令伺服器網址（https://...netlify.app）再註冊登入。");
+      return;
+    }
+
+    try {
+      let token = "";
+      try {
+        const reg = await api.register(params.email, params.password);
+        token = reg.access_token;
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code === "EMAIL_EXISTS") {
+          const login = await api.login(params.email, params.password);
+          token = login.access_token;
+        } else {
+          throw err;
+        }
+      }
+
+      const authedApi = new ControlPlaneApiClient({
+        baseUrl: serverUrl,
+        getToken: () => token,
+      });
+
+      const deviceRes = await authedApi.registerDevice({
+        device_name: params.deviceName,
+        platform,
+        role: params.role,
+        public_key: generateLocalPublicKeyPlaceholder(),
+      });
+
+      const profile: LocalDeviceProfile = {
+        deviceId: deviceRes.device.device_id,
+        deviceName: deviceRes.device.device_name,
+        platform: deviceRes.device.platform,
+        role: deviceRes.device.role,
+        publicKey: "stored-on-device",
+        presence: "ONLINE",
+      };
+
+      localStorage.setItem(STORAGE_KEYS.accessToken, token);
+      localStorage.setItem(STORAGE_KEYS.localDevice, JSON.stringify(profile));
+      setAccessToken(token);
+      setState((prev) => ({
+        ...prev,
+        initialized: true,
+        localDevice: profile,
+      }));
+      setStatusNotice(`已連線並註冊設備：${profile.deviceName}`);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : "連線或註冊失敗");
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_KEYS.accessToken);
+    localStorage.removeItem(STORAGE_KEYS.localDevice);
+    setAccessToken(null);
+    setState(createInitialDesktopState());
+    setDesktopSnapshot(createIdleDesktopViewer());
+    setStatusNotice("已登出並清除本機登入狀態");
+  };
+
   return (
     <main className="tw-shell">
       <header className="tw-header">
@@ -77,6 +245,11 @@ export function App() {
           </div>
         </div>
         <div className="tw-actions">
+          {state.localDevice && (
+            <button type="button" className="tw-btn" onClick={handleLogout}>
+              {t.logout}
+            </button>
+          )}
           <button
             type="button"
             className="tw-btn"
@@ -103,27 +276,44 @@ export function App() {
         />
       )}
 
-      <ServerConfigBar serverUrl={serverUrl} onSave={setServerUrl} />
+      <ServerConfigBar serverUrl={serverUrl} onSave={saveServerUrl} />
+
+      {statusNotice && (
+        <div
+          className="tw-card"
+          style={{
+            marginBottom: 12,
+            padding: "10px 14px",
+            background: "#dafbe1",
+            borderColor: "#2da44e",
+            color: "#116329",
+          }}
+        >
+          {statusNotice}
+        </div>
+      )}
+
+      {errorNotice && (
+        <div
+          className="tw-card"
+          style={{
+            marginBottom: 12,
+            padding: "10px 14px",
+            background: "#ffebe9",
+            borderColor: "#cf222e",
+            color: "#82071e",
+          }}
+        >
+          {errorNotice}
+        </div>
+      )}
 
       {!state.localDevice ? (
         <div style={{ display: "grid", gap: 16 }}>
           <SetupWizard
             t={t}
             platform={platform}
-            onComplete={({ role, deviceName }) =>
-              setState((prev) => ({
-                ...prev,
-                initialized: true,
-                localDevice: {
-                  deviceId: "local-pending-registration",
-                  deviceName,
-                  platform,
-                  role,
-                  publicKey: "generated-on-device",
-                  presence: "ONLINE",
-                },
-              }))
-            }
+            onComplete={(params) => void handleSetupComplete(params)}
           />
           <SetupDependenciesPanel platform={platform} />
         </div>
@@ -165,43 +355,63 @@ export function App() {
               <ControllerHome
                 t={t}
                 state={state}
-                onRequestPairing={(hostDeviceId) =>
-                  setState((prev) => ({
-                    ...prev,
-                    connectionState: "PAIRING",
-                    currentPairing: {
-                      id: `pending-${hostDeviceId}`,
-                      controller_device_id: prev.localDevice?.deviceId ?? "",
-                      host_device_id: hostDeviceId,
-                      status: "PENDING",
-                      created_by: prev.localDevice?.deviceId ?? "",
-                      created_at: new Date().toISOString(),
-                      activated_at: null,
-                      unbound_at: null,
-                      end_reason: null,
-                    },
-                  }))
-                }
+                onRequestPairing={(hostDeviceId) => {
+                  if (!api || !state.localDevice) return;
+                  void api
+                    .requestPairing(state.localDevice.deviceId, hostDeviceId)
+                    .then((pairing) => {
+                      setState((prev) => ({
+                        ...prev,
+                        connectionState: "PAIRING",
+                        currentPairing: pairing,
+                      }));
+                      setStatusNotice("已送出配對請求，等待台北受控端同意");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "配對失敗")
+                    );
+                }}
                 onUnbind={() => {
-                  setState((prev) => applyManualUnbind(prev));
-                  setDesktopSnapshot(createIdleDesktopViewer());
+                  if (!api || !state.localDevice || !state.currentPairing) return;
+                  void api
+                    .unbindPairing(state.currentPairing.id, state.localDevice.deviceId)
+                    .then(() => {
+                      setState((prev) => applyManualUnbind(prev));
+                      setDesktopSnapshot(createIdleDesktopViewer());
+                      setStatusNotice("已手動解綁並釋放 1:1 鎖定");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "解綁失敗")
+                    );
                 }}
                 onConnect={(mode) => {
-                  setState((prev) => ({
-                    ...prev,
-                    connectionState: "CONNECTING",
-                    activeMode: mode,
-                  }));
-                  if (mode === "DESKTOP" && state.currentPairing) {
-                    setDesktopSnapshot(
-                      startViewerSession(
-                        state.currentPairing.id,
-                        "pending-session",
-                        "pending-token"
-                      )
+                  if (!api || !state.localDevice || !state.currentPairing) return;
+                  void api
+                    .createSession(
+                      state.currentPairing.id,
+                      state.localDevice.deviceId,
+                      mode
+                    )
+                    .then((res) => {
+                      setState((prev) => ({
+                        ...prev,
+                        connectionState: "CONNECTING",
+                        activeMode: mode,
+                      }));
+                      if (mode === "DESKTOP") {
+                        setDesktopSnapshot(
+                          startViewerSession(
+                            state.currentPairing!.id,
+                            res.session.id,
+                            res.session_token
+                          )
+                        );
+                        setActiveTab("DESKTOP");
+                      }
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "建立連線失敗")
                     );
-                    setActiveTab("DESKTOP");
-                  }
                 }}
                 onDisconnect={() => {
                   setState((prev) => ({
@@ -216,26 +426,44 @@ export function App() {
               <HostHome
                 t={t}
                 state={state}
-                onAcceptPairing={() =>
-                  setState((prev) =>
-                    prev.currentPairing
-                      ? {
-                          ...prev,
-                          currentPairing: {
-                            ...prev.currentPairing,
-                            status: "ACTIVE",
-                            activated_at: new Date().toISOString(),
-                          },
-                        }
-                      : prev
-                  )
-                }
-                onRejectPairing={() =>
-                  setState((prev) => applyManualUnbind(prev))
-                }
+                onAcceptPairing={() => {
+                  if (!api || !state.localDevice || !state.currentPairing) return;
+                  void api
+                    .acceptPairing(state.currentPairing.id, state.localDevice.deviceId)
+                    .then((pairing) => {
+                      setState((prev) => ({ ...prev, currentPairing: pairing }));
+                      setStatusNotice("已同意配對，1:1 配對鎖定已生效");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "同意失敗")
+                    );
+                }}
+                onRejectPairing={() => {
+                  if (!api || !state.localDevice || !state.currentPairing) return;
+                  void api
+                    .rejectPairing(state.currentPairing.id, state.localDevice.deviceId)
+                    .then(() => {
+                      setState((prev) => applyManualUnbind(prev));
+                      setStatusNotice("已拒絕配對請求");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "拒絕失敗")
+                    );
+                }}
                 onAbortAll={() => setState((prev) => applyHostAbortAll(prev))}
-                onUnbind={() => setState((prev) => applyManualUnbind(prev))}
-                onRevoke={() => setState(() => createInitialDesktopState())}
+                onUnbind={() => {
+                  if (!api || !state.localDevice || !state.currentPairing) return;
+                  void api
+                    .unbindPairing(state.currentPairing.id, state.localDevice.deviceId)
+                    .then(() => {
+                      setState((prev) => applyManualUnbind(prev));
+                      setStatusNotice("已手動解綁並釋放 1:1 鎖定");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "解綁失敗")
+                    );
+                }}
+                onRevoke={handleLogout}
               />
             ))}
 

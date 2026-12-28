@@ -45,13 +45,23 @@ jobs:
       - name: Install workspace JS dependencies
         run: pnpm install --no-frozen-lockfile
 
+      - name: Build & bundle Taipei Windows Host Service into single EXE installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --release -p taiwanlink-host-service
+          New-Item -ItemType Directory -Force -Path "apps/desktop-client/src-tauri/binaries" | Out-Null
+          Copy-Item "target/release/taiwanlink-host-service.exe" "apps/desktop-client/src-tauri/binaries/taiwanlink-host-service-x86_64-pc-windows-msvc.exe" -Force
+          $confPath = "apps/desktop-client/src-tauri/tauri.conf.json"
+          $conf = Get-Content $confPath -Raw | ConvertFrom-Json
+          $conf.bundle | Add-Member -NotePropertyName "externalBin" -NotePropertyValue @("binaries/taiwanlink-host-service") -Force
+          $conf | ConvertTo-Json -Depth 10 | Set-Content $confPath -Encoding UTF8
+
       - name: Generate Tauri app icons
         working-directory: apps/desktop-client
         run: |
           node -e "
           const fs = require('fs');
-          const path = require('path');
-          // 1x1 blue PNG placeholder -> converted by tauri icon during CI build
           const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
           fs.mkdirSync('src-tauri/icons', { recursive: true });
           fs.writeFileSync('app-icon.png', Buffer.from(pngBase64, 'base64'));
@@ -72,7 +82,7 @@ jobs:
             apps/desktop-client/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: warn
 
-      - name: Upload Windows EXE installer artifact
+      - name: Upload Windows single EXE installer artifact
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
         with:
@@ -80,16 +90,4 @@ jobs:
           path: |
             target/release/bundle/nsis/*.exe
             apps/desktop-client/src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: warn
-
-      - name: Build Taipei Windows Host Service executable
-        if: matrix.platform == 'windows'
-        run: cargo build --release -p taiwanlink-host-service
-
-      - name: Upload Taipei Host Service EXE artifact
-        if: matrix.platform == 'windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: TaiwanLink-Taipei-Host-Service
-          path: target/release/taiwanlink-host-service.exe
           if-no-files-found: warn

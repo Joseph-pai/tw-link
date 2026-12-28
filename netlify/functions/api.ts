@@ -1,21 +1,27 @@
 import { ErrorCodes, ProtocolError } from "../../packages/protocol/src/index.ts";
+import { PostgresControlPlaneRepository } from "../../services/control-plane/src/db/pg-repository.ts";
 import { ControlPlaneStore } from "../../services/control-plane/src/db/repository.ts";
 import { buildIceServers } from "../../services/control-plane/src/security/ice-servers.ts";
 import { PollingSignalingQueue } from "../../services/control-plane/src/ws/polling-queue.ts";
-import type {
-  DeviceRole,
-  SessionMode,
-} from "../../packages/protocol/src/index.ts";
+import type { SessionMode } from "../../packages/protocol/src/index.ts";
 
 /**
- * Netlify Functions v2 entrypoint for HTTP REST + Polling Signaling mode.
- *
- * NOTE: In production Netlify deployment, set DATABASE_URL to your free
- * PostgreSQL instance (e.g. Neon / Supabase) and run migrations
- * `001_init.sql` and `002_signaling_queue.sql`.
+ * Netlify Functions v2 entrypoint:
+ * - Uses real Neon PostgreSQL (`DATABASE_URL`) when configured so data persists
+ *   across serverless cold starts.
+ * - Falls back to in-memory store for local dry-runs without DATABASE_URL.
  */
-const store = new ControlPlaneStore();
-const signalingQueue = new PollingSignalingQueue();
+const memStore = new ControlPlaneStore();
+const memQueue = new PollingSignalingQueue();
+let pgRepo: PostgresControlPlaneRepository | null = null;
+
+function getPgRepo(): PostgresControlPlaneRepository | null {
+  if (!process.env.DATABASE_URL) return null;
+  if (!pgRepo) {
+    pgRepo = new PostgresControlPlaneRepository();
+  }
+  return pgRepo;
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -54,107 +60,129 @@ export default async function handler(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
     const method = req.method;
+    const pg = getPgRepo();
 
     if (method === "GET" && (path === "/health" || path === "/.netlify/functions/api/health")) {
       return json(200, {
         ok: true,
         mode: "netlify-polling",
-        postgresConfigured: Boolean(process.env.DATABASE_URL),
+        postgresConfigured: Boolean(pg),
         iceMode: "public-stun-first",
       });
     }
 
     if (method === "POST" && path === "/api/auth/register") {
       const body = await readJson(req);
+      const email = String(body.email ?? "");
+      const password = String(body.password ?? "");
       return json(
         201,
-        store.registerUser(String(body.email ?? ""), String(body.password ?? ""))
+        pg ? await pg.registerUser(email, password) : memStore.registerUser(email, password)
       );
     }
 
     if (method === "POST" && path === "/api/auth/login") {
       const body = await readJson(req);
+      const email = String(body.email ?? "");
+      const password = String(body.password ?? "");
       return json(
         200,
-        store.loginUser(String(body.email ?? ""), String(body.password ?? ""))
+        pg ? await pg.loginUser(email, password) : memStore.loginUser(email, password)
       );
     }
 
-    const user = store.authenticateUser(getBearer(req));
+    const user = pg
+      ? pg.authenticateUser(getBearer(req))
+      : memStore.authenticateUser(getBearer(req));
 
     if (method === "POST" && path === "/api/devices/register") {
       const body = await readJson(req);
-      return json(201, store.registerDevice(user.id, body));
+      return json(
+        201,
+        pg ? await pg.registerDevice(user.id, body) : memStore.registerDevice(user.id, body)
+      );
     }
 
     if (method === "GET" && path === "/api/devices") {
-      return json(200, store.listUserDevices(user.id));
-    }
-
-    const roleMatch = path.match(/^\/api\/devices\/([^/]+)\/role$/);
-    if (method === "PATCH" && roleMatch?.[1]) {
-      const body = await readJson(req);
       return json(
         200,
-        store.setDeviceRole(
-          user.id,
-          roleMatch[1],
-          String(body.role ?? "") as DeviceRole
-        )
+        pg ? await pg.listUserDevices(user.id) : memStore.listUserDevices(user.id)
       );
     }
 
     const hbMatch = path.match(/^\/api\/devices\/([^/]+)\/heartbeat$/);
     if (method === "POST" && hbMatch?.[1]) {
-      return json(200, store.heartbeat(user.id, hbMatch[1]));
+      return json(
+        200,
+        pg ? await pg.heartbeat(user.id, hbMatch[1]) : memStore.heartbeat(user.id, hbMatch[1])
+      );
     }
 
     if (method === "GET" && path === "/api/hosts/available") {
       const ctrlId = url.searchParams.get("controller_device_id") ?? "";
-      return json(200, store.listAvailableHosts(user.id, ctrlId));
+      return json(
+        200,
+        pg
+          ? await pg.listAvailableHosts(user.id)
+          : memStore.listAvailableHosts(user.id, ctrlId)
+      );
     }
 
     if (method === "POST" && path === "/api/pairings") {
       const body = await readJson(req);
+      const ctrlId = String(body.controller_device_id ?? "");
+      const hostId = String(body.host_device_id ?? "");
       return json(
         201,
-        store.requestPairing(
-          user.id,
-          String(body.controller_device_id ?? ""),
-          String(body.host_device_id ?? "")
-        )
+        pg
+          ? await pg.requestPairing(user.id, ctrlId, hostId)
+          : memStore.requestPairing(user.id, ctrlId, hostId)
       );
     }
 
     if (method === "GET" && path === "/api/pairings/current") {
       const deviceId = url.searchParams.get("device_id") ?? "";
-      return json(200, store.getCurrentPairing(user.id, deviceId));
+      return json(
+        200,
+        pg
+          ? await pg.getCurrentPairing(user.id, deviceId)
+          : memStore.getCurrentPairing(user.id, deviceId)
+      );
     }
 
     const acceptMatch = path.match(/^\/api\/pairings\/([^/]+)\/accept$/);
     if (method === "POST" && acceptMatch?.[1]) {
       const body = await readJson(req);
+      const hostId = String(body.host_device_id ?? "");
       return json(
         200,
-        store.acceptPairing(user.id, acceptMatch[1], String(body.host_device_id ?? ""))
+        pg
+          ? await pg.acceptPairing(user.id, acceptMatch[1], hostId)
+          : memStore.acceptPairing(user.id, acceptMatch[1], hostId)
       );
     }
 
     const rejectMatch = path.match(/^\/api\/pairings\/([^/]+)\/reject$/);
     if (method === "POST" && rejectMatch?.[1]) {
       const body = await readJson(req);
+      const hostId = String(body.host_device_id ?? "");
       return json(
         200,
-        store.rejectPairing(user.id, rejectMatch[1], String(body.host_device_id ?? ""))
+        pg
+          ? await pg.rejectPairing(user.id, rejectMatch[1], hostId)
+          : memStore.rejectPairing(user.id, rejectMatch[1], hostId)
       );
     }
 
     const unbindMatch = path.match(/^\/api\/pairings\/([^/]+)\/unbind$/);
     if (method === "POST" && unbindMatch?.[1]) {
       const body = await readJson(req);
+      const devId = String(body.device_id ?? "");
       return json(
         200,
-        store.unbindPairing(user.id, unbindMatch[1], String(body.device_id ?? ""))
+        pg
+          ? await pg.unbindPairing(user.id, unbindMatch[1], devId)
+          : memStore.unbindPairing(user.id, unbindMatch[1], devId)
       );
     }
 
@@ -162,12 +190,10 @@ export default async function handler(req: Request): Promise<Response> {
       const body = await readJson(req);
       const pairingId = String(body.pairing_id ?? "");
       const deviceId = String(body.device_id ?? "");
-      const created = store.createSession(
-        user.id,
-        pairingId,
-        deviceId,
-        String(body.mode ?? "") as SessionMode
-      );
+      const mode = String(body.mode ?? "") as SessionMode;
+      const created = pg
+        ? await pg.createSession(user.id, pairingId, deviceId, mode)
+        : memStore.createSession(user.id, pairingId, deviceId, mode);
       const turnUrls = process.env.TURN_URLS
         ? process.env.TURN_URLS.split(",").map((s) => s.trim()).filter(Boolean)
         : [];
@@ -184,22 +210,27 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (method === "POST" && path === "/api/signaling/send") {
       const body = await readJson(req);
-      const msg = signalingQueue.enqueue({
+      const msg = {
         pairing_id: String(body.pairing_id ?? ""),
         to_device_id: String(body.to_device_id ?? ""),
         from_device_id: String(body.from_device_id ?? ""),
         event_type: String(body.event_type ?? ""),
         payload: (body.payload as Record<string, unknown>) ?? {},
-      });
-      return json(201, msg);
+      };
+      return json(201, pg ? await pg.enqueueSignal(msg) : memQueue.enqueue(msg));
     }
 
     if (method === "GET" && path === "/api/signaling/poll") {
       const deviceId = url.searchParams.get("device_id") ?? "";
       const afterId = Number(url.searchParams.get("after_id") ?? 0);
-      const messages = signalingQueue.poll(deviceId, Number.isFinite(afterId) ? afterId : 0);
+      const safeAfter = Number.isFinite(afterId) ? afterId : 0;
+      const messages = pg
+        ? await pg.pollSignals(deviceId, safeAfter)
+        : memQueue.poll(deviceId, safeAfter);
       const nextAfterId =
-        messages.length > 0 ? messages[messages.length - 1]!.id : afterId;
+        messages.length > 0
+          ? Number((messages[messages.length - 1] as { id: number }).id)
+          : safeAfter;
       return json(200, {
         messages,
         next_after_id: nextAfterId,
@@ -212,6 +243,9 @@ export default async function handler(req: Request): Promise<Response> {
     if (err instanceof ProtocolError) {
       return json(err.status, { code: err.code, message: err.message });
     }
-    return json(500, { code: "INTERNAL_ERROR", message: "Internal server error" });
+    return json(500, {
+      code: "INTERNAL_ERROR",
+      message: err instanceof Error ? err.message : "Internal server error",
+    });
   }
 }

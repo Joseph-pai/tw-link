@@ -8,6 +8,9 @@
     "node": ">=22.0.0",
     "pnpm": ">=10.0.0"
   },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
   "scripts": {
     "dev:desktop": "pnpm --filter @taiwanlink/desktop-client dev",
     "build": "pnpm -r build",
