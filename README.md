@@ -8,6 +8,7 @@
 - **風險登記表**：[docs/RISK_REGISTER.md](./docs/RISK_REGISTER.md)
 - **操作手冊**：[docs/USER_GUIDE.md](./docs/USER_GUIDE.md)
 - **部署指南**：[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
+- **Netlify 免費部署（免公網 IP／免網域）**：[docs/NETLIFY_DEPLOY.md](./docs/NETLIFY_DEPLOY.md)
 - **安全檢核表**：[docs/SECURITY.md](./docs/SECURITY.md)
 
 ## 核心技術定案

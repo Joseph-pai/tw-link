@@ -6,6 +6,7 @@ import { HostHome } from "./pages/HostHome";
 import { NetworkDiagnosticsPage } from "./pages/NetworkDiagnosticsPage";
 import { OnboardingGuide } from "./pages/OnboardingGuide";
 import { RemoteDesktopViewer } from "./pages/RemoteDesktopViewer";
+import { ServerConfigBar } from "./pages/ServerConfigBar";
 import { SetupDependenciesPanel } from "./pages/SetupDependenciesPanel";
 import { SetupWizard } from "./pages/SetupWizard";
 import {
@@ -52,6 +53,7 @@ export function App() {
     createInitialDesktopState()
   );
   const [showGuide, setShowGuide] = useState(true);
+  const [serverUrl, setServerUrl] = useState("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("HOME");
   const [desktopSnapshot, setDesktopSnapshot] = useState<DesktopSessionSnapshot>(
     () => createIdleDesktopViewer()
@@ -100,6 +102,8 @@ export function App() {
           onDismiss={() => setShowGuide(false)}
         />
       )}
+
+      <ServerConfigBar serverUrl={serverUrl} onSave={setServerUrl} />
 
       {!state.localDevice ? (
         <div style={{ display: "grid", gap: 16 }}>
