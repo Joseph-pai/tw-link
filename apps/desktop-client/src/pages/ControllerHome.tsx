@@ -28,24 +28,49 @@ export function ControllerHome({
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {pairing ? (
-        <section
-          style={{
-            border: "1px solid #d0d7de",
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
+        <section className="tw-card">
           <h2 style={{ marginTop: 0 }}>{t.currentPairing}</h2>
-          <p>
-            <strong>{peer?.device_name ?? pairing.host_device_id}</strong> —{" "}
-            {peerOffline ? t.peerOfflineWaiting : t.statusOnline}
-          </p>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              border: "1px solid #e1e4e8",
+              borderRadius: 8,
+              padding: "12px 14px",
+              marginBottom: 14,
+            }}
+          >
+            <div>
+              <strong>{peer?.device_name ?? pairing.host_device_id}</strong>{" "}
+              {peer && (
+                <span className="tw-muted" style={{ fontSize: 12 }}>
+                  #{peer.device_id.slice(0, 8)}
+                </span>
+              )}{" "}
+              — {peerOffline ? t.peerOfflineWaiting : t.statusOnline}
+            </div>
+            <button
+              type="button"
+              className="tw-btn tw-btn-danger"
+              onClick={() => {
+                if (!peerOffline || window.confirm(t.unbindConfirmOffline)) {
+                  onUnbind();
+                }
+              }}
+            >
+              {t.unbindButton}
+            </button>
+          </div>
           {pairing.status === "PENDING" && <p>{t.pairingPendingController}</p>}
 
           {pairing.status === "ACTIVE" && (
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <button
                 type="button"
+                className="tw-btn"
                 disabled={peerOffline}
                 onClick={() => onConnect("GATEWAY")}
               >
@@ -53,35 +78,23 @@ export function ControllerHome({
               </button>
               <button
                 type="button"
+                className="tw-btn tw-btn-primary"
                 disabled={peerOffline}
                 onClick={() => onConnect("DESKTOP")}
               >
                 {t.connect} · {t.modeDesktop}
               </button>
               {state.connectionState === "CONNECTED" && (
-                <button type="button" onClick={onDisconnect}>
+                <button type="button" className="tw-btn" onClick={onDisconnect}>
                   {t.disconnect}
                 </button>
               )}
             </div>
           )}
 
-          <div style={{ marginTop: 16 }}>
-            <button
-              type="button"
-              onClick={() => {
-                if (!peerOffline || window.confirm(t.unbindConfirmOffline)) {
-                  onUnbind();
-                }
-              }}
-              style={{ color: "#cf222e" }}
-            >
-              {t.unbindButton}
-            </button>
-            <p style={{ fontSize: 12, color: "#57606a", marginTop: 6 }}>
-              {t.roleLockedHint}
-            </p>
-          </div>
+          <p className="tw-muted" style={{ marginTop: 12, marginBottom: 0 }}>
+            {t.roleLockedHint}
+          </p>
         </section>
       ) : (
         <section

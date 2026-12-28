@@ -65,12 +65,19 @@ jobs:
         working-directory: apps/desktop-client
         run: pnpm exec tauri build --target x86_64-apple-darwin --bundles dmg
 
+      - name: Stage flat macOS Intel DMG artifact
+        if: matrix.platform == 'macos'
+        run: |
+          rm -rf dist-intel-dmg && mkdir -p dist-intel-dmg
+          find . -path "*/x86_64-apple-darwin/release/bundle/dmg/*.dmg" -exec cp {} dist-intel-dmg/ \;
+          ls -lh dist-intel-dmg
+
       - name: Upload macOS Intel DMG artifact
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: TaiwanLink-Shanghai-macOS-Intel-DMG
-          path: "**/x86_64-apple-darwin/release/bundle/dmg/*.dmg"
+          path: dist-intel-dmg/*.dmg
           if-no-files-found: error
 
       - name: Build macOS Apple Silicon DMG (arm64)
@@ -78,12 +85,19 @@ jobs:
         working-directory: apps/desktop-client
         run: pnpm exec tauri build --target aarch64-apple-darwin --bundles dmg
 
+      - name: Stage flat macOS Apple Silicon DMG artifact
+        if: matrix.platform == 'macos'
+        run: |
+          rm -rf dist-arm-dmg && mkdir -p dist-arm-dmg
+          find . -path "*/aarch64-apple-darwin/release/bundle/dmg/*.dmg" -exec cp {} dist-arm-dmg/ \;
+          ls -lh dist-arm-dmg
+
       - name: Upload macOS Apple Silicon DMG artifact
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: TaiwanLink-Shanghai-macOS-AppleSilicon-DMG
-          path: "**/aarch64-apple-darwin/release/bundle/dmg/*.dmg"
+          path: dist-arm-dmg/*.dmg
           if-no-files-found: error
 
       - name: Build Windows single EXE installer
@@ -91,15 +105,19 @@ jobs:
         working-directory: apps/desktop-client
         run: pnpm exec tauri build --bundles nsis
 
-      - name: List Windows bundle output
+      - name: Stage flat Windows EXE artifact
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: Get-ChildItem -Path . -Recurse -Include "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "bundle" } | Select-Object FullName, Length
+        run: |
+          Remove-Item -Recurse -Force dist-win-exe -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path dist-win-exe | Out-Null
+          Get-ChildItem -Path . -Recurse -Include "*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "bundle\\nsis\\" } | ForEach-Object { Copy-Item $_.FullName -Destination dist-win-exe -Force }
+          Get-ChildItem dist-win-exe | Select-Object Name, Length
 
       - name: Upload Windows single EXE installer artifact
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
         with:
           name: TaiwanLink-Taipei-Windows-EXE
-          path: "**/bundle/nsis/*.exe"
+          path: dist-win-exe/*.exe
           if-no-files-found: error
