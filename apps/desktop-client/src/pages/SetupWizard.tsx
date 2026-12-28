@@ -5,10 +5,14 @@ import type {
   PlatformKind,
 } from "../../../../packages/protocol/src/types";
 
+export type AuthMode = "REGISTER" | "LOGIN";
+
 interface SetupWizardProps {
   t: Messages;
   platform: PlatformKind;
+  submitting?: boolean;
   onComplete: (params: {
+    authMode: AuthMode;
     role: DeviceRole;
     email: string;
     password: string;
@@ -16,86 +20,102 @@ interface SetupWizardProps {
   }) => void;
 }
 
-export function SetupWizard({ t, platform, onComplete }: SetupWizardProps) {
+export function SetupWizard({
+  t,
+  platform,
+  submitting = false,
+  onComplete,
+}: SetupWizardProps) {
+  const [authMode, setAuthMode] = useState<AuthMode>("LOGIN");
   const [role, setRole] = useState<DeviceRole>("CONTROLLER");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [deviceName, setDeviceName] = useState(
     platform === "windows" ? "TPE-Win-01" : "SH-MacBook-01"
   );
 
   const hostAllowed = platform === "windows";
+  const passwordMismatch =
+    authMode === "REGISTER" &&
+    confirmPassword.length > 0 &&
+    password !== confirmPassword;
+  const canSubmit =
+    !submitting &&
+    deviceName.trim().length > 0 &&
+    email.trim().length > 0 &&
+    password.length >= 8 &&
+    (authMode === "LOGIN" || password === confirmPassword);
 
   return (
-    <section
-      style={{
-        border: "1px solid #d0d7de",
-        borderRadius: 10,
-        padding: 20,
-      }}
-    >
+    <section className="tw-card">
       <h2 style={{ marginTop: 0 }}>{t.setupTitle}</h2>
-      <p>
-        {t.platformWindows} / {t.platformMacos}:{" "}
+      <p className="tw-muted" style={{ marginTop: 0 }}>
+        目前偵測平台：
         <strong>{platform === "windows" ? t.platformWindows : t.platformMacos}</strong>
       </p>
 
       <div style={{ marginBottom: 16 }}>
-        <strong>{t.stepRole}</strong>
-        <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
+        <strong style={{ display: "block", marginBottom: 8 }}>{t.stepRole}</strong>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <button
             type="button"
+            className={`tw-btn ${role === "CONTROLLER" ? "tw-btn-primary" : ""}`}
             onClick={() => setRole("CONTROLLER")}
-            style={{
-              padding: "8px 14px",
-              fontWeight: role === "CONTROLLER" ? 700 : 400,
-              border:
-                role === "CONTROLLER"
-                  ? "2px solid #0969da"
-                  : "1px solid #d0d7de",
-              borderRadius: 6,
-            }}
           >
             {t.roleController}
           </button>
           <button
             type="button"
+            className={`tw-btn ${role === "HOST" ? "tw-btn-primary" : ""}`}
             disabled={!hostAllowed}
             onClick={() => setRole("HOST")}
             title={hostAllowed ? undefined : t.macHostDisabled}
-            style={{
-              padding: "8px 14px",
-              fontWeight: role === "HOST" ? 700 : 400,
-              border:
-                role === "HOST" ? "2px solid #0969da" : "1px solid #d0d7de",
-              borderRadius: 6,
-              opacity: hostAllowed ? 1 : 0.5,
-            }}
           >
             {t.roleHost}
           </button>
         </div>
         {!hostAllowed && (
-          <p style={{ fontSize: 13, color: "#57606a", marginTop: 6 }}>
+          <p className="tw-muted" style={{ marginTop: 6 }}>
             {t.macHostDisabled}
           </p>
         )}
       </div>
 
       <div style={{ marginBottom: 16 }}>
-        <strong>{t.stepAccount}</strong>
-        <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-          <label>
-            {t.emailLabel}
+        <strong style={{ display: "block", marginBottom: 8 }}>
+          {t.stepAccount}
+        </strong>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <button
+            type="button"
+            className={`tw-tab ${authMode === "LOGIN" ? "active" : ""}`}
+            onClick={() => setAuthMode("LOGIN")}
+          >
+            登入現有帳號
+          </button>
+          <button
+            type="button"
+            className={`tw-tab ${authMode === "REGISTER" ? "active" : ""}`}
+            onClick={() => setAuthMode("REGISTER")}
+          >
+            第一次使用：註冊新帳號
+          </button>
+        </div>
+
+        <div style={{ display: "grid", gap: 10 }}>
+          <label style={{ display: "block" }}>
+            <span className="tw-muted">{t.emailLabel}</span>
             <input
               type="email"
+              placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               style={{ display: "block", width: "100%", padding: 8, marginTop: 4 }}
             />
           </label>
-          <label>
-            {t.passwordLabel}
+          <label style={{ display: "block" }}>
+            <span className="tw-muted">{t.passwordLabel}</span>
             <input
               type="password"
               value={password}
@@ -103,6 +123,22 @@ export function SetupWizard({ t, platform, onComplete }: SetupWizardProps) {
               style={{ display: "block", width: "100%", padding: 8, marginTop: 4 }}
             />
           </label>
+          {authMode === "REGISTER" && (
+            <label style={{ display: "block" }}>
+              <span className="tw-muted">確認密碼</span>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                style={{ display: "block", width: "100%", padding: 8, marginTop: 4 }}
+              />
+              {passwordMismatch && (
+                <span style={{ color: "#cf222e", fontSize: 12 }}>
+                  兩次輸入的密碼不一致
+                </span>
+              )}
+            </label>
+          )}
         </div>
       </div>
 
@@ -111,9 +147,7 @@ export function SetupWizard({ t, platform, onComplete }: SetupWizardProps) {
           {t.stepDeviceName}
         </strong>
         <label style={{ display: "block" }}>
-          <span style={{ fontSize: 13, color: "#57606a" }}>
-            {t.deviceNameLabel}
-          </span>
+          <span className="tw-muted">{t.deviceNameLabel}</span>
           <input
             type="text"
             value={deviceName}
@@ -125,25 +159,23 @@ export function SetupWizard({ t, platform, onComplete }: SetupWizardProps) {
 
       <button
         type="button"
-        disabled={!deviceName.trim() || !email.trim() || password.length < 8}
+        className="tw-btn tw-btn-primary"
+        disabled={!canSubmit}
         onClick={() =>
           onComplete({
+            authMode,
             role,
             email: email.trim(),
             password,
             deviceName: deviceName.trim(),
           })
         }
-        style={{
-          padding: "10px 16px",
-          background: "#0969da",
-          color: "#fff",
-          border: "none",
-          borderRadius: 6,
-          cursor: "pointer",
-        }}
       >
-        {t.registerAndStart}
+        {submitting
+          ? "連線處理中..."
+          : authMode === "REGISTER"
+            ? "註冊新帳號並產生金鑰"
+            : "登入並產生金鑰"}
       </button>
     </section>
   );

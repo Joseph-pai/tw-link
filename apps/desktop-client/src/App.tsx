@@ -10,6 +10,7 @@ import { RemoteDesktopViewer } from "./pages/RemoteDesktopViewer";
 import { ServerConfigBar } from "./pages/ServerConfigBar";
 import { SetupDependenciesPanel } from "./pages/SetupDependenciesPanel";
 import { SetupWizard } from "./pages/SetupWizard";
+import type { AuthMode } from "./pages/SetupWizard";
 import { ControlPlaneApiClient } from "./services/api-client";
 import {
   buildFullTunnelConfig,
@@ -88,6 +89,7 @@ export function App() {
   });
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [showGuide, setShowGuide] = useState(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>("HOME");
   const [desktopSnapshot, setDesktopSnapshot] = useState<DesktopSessionSnapshot>(
@@ -168,6 +170,7 @@ export function App() {
   }, [api, accessToken, serverUrl, state.localDevice?.deviceId, state.localDevice?.role]);
 
   const handleSetupComplete = async (params: {
+    authMode: AuthMode;
     role: "UNASSIGNED" | "CONTROLLER" | "HOST";
     email: string;
     password: string;
@@ -177,23 +180,19 @@ export function App() {
     setStatusNotice(null);
 
     if (!serverUrl || !api) {
-      setErrorNotice("請先在上方貼上您的 Netlify 信令伺服器網址（https://...netlify.app）再註冊登入。");
+      setErrorNotice("請先在上方貼上您的 Netlify 信令伺服器網址（https://...netlify.app）再註冊或登入。");
       return;
     }
 
+    setSubmitting(true);
     try {
       let token = "";
-      try {
+      if (params.authMode === "REGISTER") {
         const reg = await api.register(params.email, params.password);
         token = reg.access_token;
-      } catch (err) {
-        const code = (err as { code?: string }).code;
-        if (code === "EMAIL_EXISTS") {
-          const login = await api.login(params.email, params.password);
-          token = login.access_token;
-        } else {
-          throw err;
-        }
+      } else {
+        const login = await api.login(params.email, params.password);
+        token = login.access_token;
       }
 
       const authedApi = new ControlPlaneApiClient({
@@ -225,9 +224,22 @@ export function App() {
         initialized: true,
         localDevice: profile,
       }));
-      setStatusNotice(`已連線並註冊設備：${profile.deviceName}`);
+      setStatusNotice(
+        params.authMode === "REGISTER"
+          ? `註冊成功！已建立帳號並登記設備：${profile.deviceName}`
+          : `登入成功！已登記設備：${profile.deviceName}`
+      );
     } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : "連線或註冊失敗");
+      const code = (err as { code?: string }).code;
+      if (code === "EMAIL_EXISTS") {
+        setErrorNotice("此 Email 已經註冊過了，請切換到「登入現有帳號」直接登入。");
+      } else if (code === "INVALID_CREDENTIALS") {
+        setErrorNotice("帳號不存在或密碼錯誤。若第一次使用，請切換到「第一次使用：註冊新帳號」。");
+      } else {
+        setErrorNotice(err instanceof Error ? err.message : "連線或驗證失敗");
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -324,6 +336,7 @@ export function App() {
           <SetupWizard
             t={t}
             platform={platform}
+            submitting={submitting}
             onComplete={(params) => void handleSetupComplete(params)}
           />
           <SetupDependenciesPanel platform={platform} />
