@@ -6,6 +6,9 @@
 - **架構文件**：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 - **技術決策**：[docs/TECHNICAL_DECISIONS.md](./docs/TECHNICAL_DECISIONS.md)
 - **風險登記表**：[docs/RISK_REGISTER.md](./docs/RISK_REGISTER.md)
+- **操作手冊**：[docs/USER_GUIDE.md](./docs/USER_GUIDE.md)
+- **部署指南**：[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
+- **安全檢核表**：[docs/SECURITY.md](./docs/SECURITY.md)
 
 ## 核心技術定案
 
@@ -22,7 +25,7 @@
 - [x] **Phase 3（連線協商、P2P 與 Relay 基礎）**：`crates/connection-core`（指數退避重連與 P2P 優先／Relay 備援）、`crates/wireguard-adapter`（設定驗證與私鑰遮蔽）、`services/relay`（`coturn` TLS 443 範本與 Docker Compose）、短期 HMAC TURN 憑證簽發（共 22/22 測試通過）
 - [x] **Phase 4（台北受控端遠端桌面：WebRTC）**：`apps/host-service/src/desktop`（DXGI/編碼預設/DPI 映射/一鍵中止骨架）、`webrtc-protocol.ts`（720p/1080p H.264/VP8 預設、剪貼簿與檔案傳輸預設關閉、授權驗證）、`RemoteDesktopViewer.tsx`（共 27/27 測試通過）
 - [x] **Phase 5（台灣網路出口：WireGuard Gateway）**：`crates/platform-windows`（NAT/防火牆/IP forwarding 備份與回滾計畫）、`apps/host-service/src/gateway`、`gateway-config.ts`（IPv4 Full/Split Tunnel、IPv6 不宣稱已支援警示、DNS 洩漏檢查、Kill Switch 與復原）、`NetworkDiagnosticsPage.tsx`（共 31/31 測試通過）
-- [ ] Phase 6：整合測試、打包簽章與部署
+- [x] **Phase 6（整合測試、Docker 部署與文件）**：`tests/e2e-lifecycle.test.ts`（HTTP 全生命週期 E2E 測試）、`docker-compose.yml` + `services/control-plane/Dockerfile` + `.env.example`、GitHub Actions CI（Node + Win/macOS/Linux Rust）、`USER_GUIDE.md` / `DEPLOYMENT.md` / `SECURITY.md`
 
 ## 常用指令
 

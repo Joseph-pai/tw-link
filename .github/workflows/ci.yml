@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run protocol, control-plane, desktop-state, WebRTC, gateway, and E2E tests
+        run: >
+          node --experimental-strip-types --test
+          packages/protocol/tests/*.test.ts
+          services/control-plane/tests/*.test.ts
+          apps/desktop-client/tests/*.test.ts
+          tests/*.test.ts
+
+  rust-check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test pure Rust core crates
+        run: >
+          cargo test
+          -p taiwanlink-device-identity
+          -p taiwanlink-connection-core
+          -p taiwanlink-wireguard-adapter
+          -p taiwanlink-platform-windows
+          -p taiwanlink-host-service

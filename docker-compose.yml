@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: taiwanlink-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taiwanlink
+      POSTGRES_USER: taiwanlink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./services/control-plane/src/db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taiwanlink -d taiwanlink"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  control-plane:
+    build:
+      context: .
+      dockerfile: services/control-plane/Dockerfile
+    container_name: taiwanlink-control-plane
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 8787
+      DATABASE_URL: postgres://taiwanlink:${POSTGRES_PASSWORD:-CHANGE_ME_STRONG_PASSWORD}@postgres:5432/taiwanlink
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-CHANGE_ME_STRONG_TURN_SECRET}
+    ports:
+      - "8787:8787"
+
+volumes:
+  pgdata:
