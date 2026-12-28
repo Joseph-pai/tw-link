@@ -96,43 +96,73 @@ export function ControllerHome({
             <p>{t.noAvailableHosts}</p>
           ) : (
             <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 8 }}>
-              {state.availableHosts.map((host) => (
-                <li
-                  key={host.device_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    border: "1px solid #e1e4e8",
-                    borderRadius: 6,
-                    padding: "8px 12px",
-                  }}
-                >
-                  <span>
-                    <strong>{host.device_name}</strong> ({host.platform}) ·{" "}
-                    {host.presence === "ONLINE" ? t.statusOnline : t.statusOffline}
-                  </span>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      className="tw-btn tw-btn-primary"
-                      onClick={() => onRequestPairing(host.device_id)}
-                    >
-                      {t.requestPairing}
-                    </button>
-                    {onRemoveHost && (
+              {state.availableHosts.map((host) => {
+                const lastSeenMs = Date.parse(host.last_seen_at);
+                const isActuallyOnline =
+                  host.presence === "ONLINE" &&
+                  Number.isFinite(lastSeenMs) &&
+                  Date.now() - lastSeenMs < 30_000;
+                const shortId = host.device_id.slice(0, 8);
+                const lastSeenLabel = Number.isFinite(lastSeenMs)
+                  ? new Date(lastSeenMs).toLocaleTimeString()
+                  : "未知";
+
+                return (
+                  <li
+                    key={host.device_id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      border: "1px solid #e1e4e8",
+                      borderRadius: 6,
+                      padding: "8px 12px",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <div>
+                        <strong>{host.device_name}</strong>{" "}
+                        <span className="tw-muted" style={{ fontSize: 12 }}>
+                          #{shortId}
+                        </span>{" "}
+                        ({host.platform}) ·{" "}
+                        <span
+                          style={{
+                            color: isActuallyOnline ? "#116329" : "#57606a",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {isActuallyOnline ? t.statusOnline : t.statusOffline}
+                        </span>
+                      </div>
+                      <div className="tw-muted" style={{ fontSize: 12 }}>
+                        最後在線：{lastSeenLabel}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
                       <button
                         type="button"
-                        className="tw-btn"
-                        style={{ color: "#cf222e" }}
-                        onClick={() => onRemoveHost(host.device_id)}
+                        className="tw-btn tw-btn-primary"
+                        onClick={() => onRequestPairing(host.device_id)}
                       >
-                        移除
+                        {t.requestPairing}
                       </button>
-                    )}
-                  </div>
-                </li>
-              ))}
+                      {onRemoveHost && (
+                        <button
+                          type="button"
+                          className="tw-btn"
+                          style={{ color: "#cf222e" }}
+                          onClick={() => onRemoveHost(host.device_id)}
+                        >
+                          移除
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
