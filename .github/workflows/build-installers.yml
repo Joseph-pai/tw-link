@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            role_label: shanghai-macos-dmg
+            role_label: shanghai-macos-dmgs
             platform: macos
           - os: windows-latest
             role_label: taipei-windows-exe
@@ -39,7 +39,7 @@ jobs:
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos' && 'x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos' && 'x86_64-apple-darwin,aarch64-apple-darwin' || '' }}
 
       - name: Install workspace JS dependencies
         run: pnpm install --no-frozen-lockfile
@@ -62,20 +62,36 @@ jobs:
           node ../../scripts/generate-ci-icon.cjs app-icon.png
           pnpm exec tauri icon app-icon.png --output src-tauri/icons
 
-      - name: Build Tauri installer (macOS Intel DMG / Windows EXE)
+      - name: Build macOS Intel DMG (x86_64)
+        if: matrix.platform == 'macos'
         working-directory: apps/desktop-client
-        run: >-
-          pnpm exec tauri build
-          --bundles ${{ matrix.platform == 'macos' && 'dmg' || 'nsis' }}
-          ${{ matrix.platform == 'macos' && '--target x86_64-apple-darwin' || '' }}
+        run: pnpm exec tauri build --target x86_64-apple-darwin --bundles dmg
 
       - name: Upload macOS Intel DMG artifact
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: TaiwanLink-Shanghai-macOS-Intel-DMG
-          path: "**/bundle/dmg/*.dmg"
+          path: "**/x86_64-apple-darwin/release/bundle/dmg/*.dmg"
           if-no-files-found: error
+
+      - name: Build macOS Apple Silicon DMG (arm64)
+        if: matrix.platform == 'macos'
+        working-directory: apps/desktop-client
+        run: pnpm exec tauri build --target aarch64-apple-darwin --bundles dmg
+
+      - name: Upload macOS Apple Silicon DMG artifact
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TaiwanLink-Shanghai-macOS-AppleSilicon-DMG
+          path: "**/aarch64-apple-darwin/release/bundle/dmg/*.dmg"
+          if-no-files-found: error
+
+      - name: Build Windows single EXE installer
+        if: matrix.platform == 'windows'
+        working-directory: apps/desktop-client
+        run: pnpm exec tauri build --bundles nsis
 
       - name: List Windows bundle output
         if: matrix.platform == 'windows'

@@ -51,9 +51,9 @@ docker compose up -d
 
 ### 下載安裝檔
 編譯完成後，在該次 Workflow 頁面下方 **Artifacts** 下載：
-- `TaiwanLink-Shanghai-macOS-DMG`：上海端 macOS `.dmg`
-- `TaiwanLink-Taipei-Windows-EXE`：台北端 Windows `.exe`（NSIS 安裝檔，已設定 `embedBootstrapper` 自動引導安裝 WebView2）
-- `TaiwanLink-Taipei-Host-Service`：台北端 Windows 背景服務 `taiwanlink-host-service.exe`
+- `TaiwanLink-Shanghai-macOS-Intel-DMG`：上海端 **Intel Mac** `.dmg`（`x86_64`）
+- `TaiwanLink-Shanghai-macOS-AppleSilicon-DMG`：上海端 **Apple Silicon Mac** `.dmg`（`arm64` / M1–M4）
+- `TaiwanLink-Taipei-Windows-EXE`：台北端 Windows 單一 `.exe`（NSIS 安裝檔，已內建背景服務與 WebView2 引導安裝）
 
 ### 首次安裝與系統授權提示
 - **macOS（未公證測試版）**：首次開啟請對 TaiwanLink 按右鍵 →「打開」，或在「系統設定 → 隱私權與安全性」允許執行。
