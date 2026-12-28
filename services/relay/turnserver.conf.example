@@ -1,0 +1,31 @@
+# TaiwanLink coturn configuration template (Phase 3)
+# Copy to turnserver.conf and replace all <PLACEHOLDER> values.
+
+listening-port=3478
+tls-listening-port=443
+fingerprint
+
+# Short-lived HMAC-SHA1 credentials (matches control-plane TURN helper)
+use-auth-secret
+static-auth-secret=<CHANGE_ME_STRONG_RANDOM_SECRET>
+realm=<relay.example.com>
+
+# Relay IP / port range
+external-ip=<PUBLIC_SERVER_IP>
+min-port=49152
+max-port=65535
+
+# TLS certificates for TURNS (443) fallback on strict networks
+cert=/etc/letsencrypt/live/<relay.example.com>/fullchain.pem
+pkey=/etc/letsencrypt/live/<relay.example.com>/privkey.pem
+
+# Security hardening: block peer access to private/loopback ranges
+no-multicast-peers
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+no-cli
+stale-nonce=600
+total-quota=100
+user-quota=10

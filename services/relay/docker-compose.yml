@@ -1,0 +1,22 @@
+services:
+  coturn:
+    image: coturn/coturn:4.6.2
+    container_name: taiwanlink-coturn
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    # NOTE: Use TLS on 443 and UDP/TCP 3478 in production firewall rules.
+    # Replace turnserver.conf.example placeholders before starting.
+
+  wg-relay:
+    image: alpine:3.20
+    container_name: taiwanlink-wg-relay
+    restart: unless-stopped
+    # Placeholder container definition for Phase 3 encrypted UDP relay service.
+    # The relay MUST only forward end-to-end encrypted WireGuard packets and
+    # MUST NOT decrypt user traffic or store private keys.
+    command: ["sh", "-c", "echo 'Replace with compiled taiwanlink-wg-relay binary' && sleep infinity"]
+    ports:
+      - "51821:51821/udp"
