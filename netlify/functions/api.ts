@@ -23,14 +23,18 @@ function getPgRepo(): PostgresControlPlaneRepository | null {
   return pgRepo;
 }
 
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "content-type, authorization",
+  "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+};
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": "*",
-      "access-control-allow-headers": "content-type, authorization",
-      "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+      ...CORS_HEADERS,
     },
   });
 }
@@ -53,7 +57,7 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
-    return json(204, {});
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
   try {
