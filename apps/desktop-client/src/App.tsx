@@ -129,6 +129,7 @@ export function App() {
   const [proxyLastResponse, setProxyLastResponse] =
     useState<ProxyHttpResponse | null>(null);
   const [proxyBusy, setProxyBusy] = useState(false);
+  const [forceRelayMode, setForceRelayMode] = useState(true);
   const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
   const [detectedExitIp, setDetectedExitIp] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState(() =>
@@ -590,6 +591,7 @@ export function App() {
                 serverIce && serverIce.length > 0
                   ? serverIce
                   : DEFAULT_STUN_ICE_SERVERS,
+              iceTransportPolicy: forceRelayMode ? "relay" : "all",
               onConnectionState: (connState) => {
                 setRtcConnectionState(connState);
               },
@@ -602,13 +604,15 @@ export function App() {
             });
             bridge.startPolling();
             setRtcConnectionState(bridge.pc.connectionState);
-            void bridge.createAndSendOffer().catch((err) => {
-              setErrorNotice(
-                err instanceof Error
-                  ? `出口代理連線失敗：${err.message}`
-                  : "出口代理連線失敗"
-              );
-            });
+            void bridge
+              .createAndSendOffer({ dataChannelOnly: true })
+              .catch((err) => {
+                setErrorNotice(
+                  err instanceof Error
+                    ? `出口代理連線失敗：${err.message}`
+                    : "出口代理連線失敗"
+                );
+              });
             setRtcBridge(bridge);
             setStatusNotice(
               "正在建立 WebRTC DataChannel 內建代理通道（免 VPS）..."
@@ -757,7 +761,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.5.1
+                v0.5.2
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1091,6 +1095,8 @@ export function App() {
               proxyExitIp={proxyExitIp}
               proxyLastResponse={proxyLastResponse}
               proxyBusy={proxyBusy}
+              forceRelayMode={forceRelayMode}
+              onToggleForceRelay={() => setForceRelayMode((prev) => !prev)}
               onConnectWebRtcProxy={() => startControllerSession("GATEWAY")}
               onSendProxyTest={handleSendProxyTest}
               transportPath={dataChannelState === "open" ? "RELAY" : null}

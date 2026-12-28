@@ -17,6 +17,11 @@ export interface WebRtcBridgeOptions {
    * the bridge was created, preventing stale offers/ICE from corrupting reconnects.
    */
   staleSignalWindowMs?: number;
+  /**
+   * Set to "relay" to bypass blocked direct UDP/STUN in strict mainland China
+   * networks (forces TURN / TURNS 443 TCP relay immediately).
+   */
+  iceTransportPolicy?: RTCIceTransportPolicy;
   onRemoteStream?: (stream: MediaStream) => void;
   onConnectionState?: (state: RTCPeerConnectionState) => void;
   onDataChannelState?: (state: RTCDataChannelState) => void;
@@ -24,9 +29,9 @@ export interface WebRtcBridgeOptions {
 }
 
 export const DEFAULT_STUN_ICE_SERVERS: IceServerEntry[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun.relay.metered.ca:80" },
   { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.qq.com:3478" },
 ];
 
 export type SignalingEventType = "SIGNAL_OFFER" | "SIGNAL_ANSWER" | "SIGNAL_ICE";
@@ -75,6 +80,7 @@ export class WebRtcPollingBridge {
       iceServers: (this.options.iceServers.length > 0
         ? this.options.iceServers
         : DEFAULT_STUN_ICE_SERVERS) as RTCIceServer[],
+      iceTransportPolicy: this.options.iceTransportPolicy ?? "all",
     });
 
     pc.onicecandidate = (event) => {
@@ -181,21 +187,27 @@ export class WebRtcPollingBridge {
     }
   }
 
-  async createAndSendOffer(): Promise<void> {
+  async createAndSendOffer(offerOpts?: {
+    dataChannelOnly?: boolean;
+  }): Promise<void> {
     const channel = this.pc.createDataChannel("twlink-control", {
       ordered: true,
     });
     this.attachDataChannel(channel);
 
-    // Explicit recvonly video transceiver improves WKWebView/Safari track negotiation.
+    const dataChannelOnly = offerOpts?.dataChannelOnly === true;
+
+    // Explicit recvonly video transceiver improves WKWebView/Safari track negotiation
+    // for remote desktop mode; omit for DataChannel-only egress proxy mode.
     if (
+      !dataChannelOnly &&
       this.pc.getTransceivers().every((tr) => tr.receiver.track.kind !== "video")
     ) {
       this.pc.addTransceiver("video", { direction: "recvonly" });
     }
 
     const offer = await this.pc.createOffer({
-      offerToReceiveVideo: true,
+      offerToReceiveVideo: !dataChannelOnly,
       offerToReceiveAudio: false,
     });
     await this.pc.setLocalDescription(offer);

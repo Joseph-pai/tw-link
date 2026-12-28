@@ -7,14 +7,14 @@ export interface IceServerEntry {
 }
 
 /**
- * Default free public STUN servers used for direct P2P NAT traversal.
- * When cross-region NAT/firewall blocks direct UDP hole punching,
- * ICE transitions to `failed` unless a TURN relay is also configured.
+ * Default free public STUN servers ordered for cross-border China <-> Taiwan
+ * reachability. Avoids putting blocked Google STUN servers first so ICE does
+ * not stall when the Shanghai controller is NOT using a VPN.
  */
 export const DEFAULT_PUBLIC_STUN_SERVERS: readonly IceServerEntry[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun.relay.metered.ca:80" },
   { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.qq.com:3478" },
 ];
 
 export interface BuildIceServersOptions {
@@ -29,13 +29,11 @@ export interface BuildIceServersOptions {
 }
 
 /**
- * Always returns public STUN servers for direct P2P attempts.
- * Supports BOTH:
- * 1. Short-lived HMAC `use-auth-secret` TURN (e.g. self-hosted coturn)
- * 2. Static username/credential TURN (e.g. Metered / Cloudflare free relay)
+ * Returns China-friendly public STUN servers and places configured TURN relay
+ * servers first so strict NATs connect quickly even without a VPN.
  */
 export function buildIceServers(options: BuildIceServersOptions): IceServerEntry[] {
-  const servers: IceServerEntry[] = [...DEFAULT_PUBLIC_STUN_SERVERS];
+  const servers: IceServerEntry[] = [];
 
   if (options.turnUrls && options.turnUrls.length > 0) {
     if (options.turnUsername && options.turnCredential) {
@@ -64,5 +62,6 @@ export function buildIceServers(options: BuildIceServersOptions): IceServerEntry
     }
   }
 
+  servers.push(...DEFAULT_PUBLIC_STUN_SERVERS);
   return servers;
 }

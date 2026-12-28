@@ -33,6 +33,8 @@ interface NetworkDiagnosticsPageProps {
   proxyExitIp?: string | null;
   proxyLastResponse?: ProxyHttpResponse | null;
   proxyBusy?: boolean;
+  forceRelayMode?: boolean;
+  onToggleForceRelay?: () => void;
   onConnectWebRtcProxy?: () => void;
   onSendProxyTest?: (url: string) => void;
   transportPath: "P2P" | "RELAY" | null;
@@ -56,6 +58,8 @@ export function NetworkDiagnosticsPage({
   proxyExitIp = null,
   proxyLastResponse = null,
   proxyBusy = false,
+  forceRelayMode = false,
+  onToggleForceRelay,
   onConnectWebRtcProxy,
   onSendProxyTest,
   transportPath,
@@ -269,15 +273,28 @@ export function NetworkDiagnosticsPage({
                 </span>
               )}
             </div>
-            {isPairedController && !dataChannelOpen && onConnectWebRtcProxy && (
-              <button
-                type="button"
-                className="tw-btn tw-btn-primary"
-                onClick={onConnectWebRtcProxy}
-              >
-                連線 · 台北出口代理 (WebRTC)
-              </button>
-            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {onToggleForceRelay && (
+                <button
+                  type="button"
+                  className={forceRelayMode ? "tw-tab active" : "tw-btn"}
+                  onClick={onToggleForceRelay}
+                >
+                  {forceRelayMode
+                    ? "強制 TURN 中繼：開啟（免 VPN）"
+                    : "強制 TURN 中繼：關閉"}
+                </button>
+              )}
+              {isPairedController && !dataChannelOpen && onConnectWebRtcProxy && (
+                <button
+                  type="button"
+                  className="tw-btn tw-btn-primary"
+                  onClick={onConnectWebRtcProxy}
+                >
+                  連線 · 台北出口代理 (WebRTC)
+                </button>
+              )}
+            </div>
           </div>
 
           <div style={{ fontSize: 13 }}>

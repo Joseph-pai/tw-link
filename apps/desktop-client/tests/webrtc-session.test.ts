@@ -14,12 +14,23 @@ describe("WebRTC polling bridge helpers", () => {
     assert.equal(isWebRtcSignalEvent("PAIRING_REQUESTED"), false);
   });
 
-  it("includes free public STUN servers by default", () => {
+  it("uses China-reachable public STUN servers by default", () => {
     assert.ok(DEFAULT_STUN_ICE_SERVERS.length >= 2);
     assert.ok(
       DEFAULT_STUN_ICE_SERVERS.some((s) =>
-        String(s.urls).includes("stun.l.google.com:19302")
+        String(s.urls).includes("stun.relay.metered.ca:80")
       )
+    );
+    assert.ok(
+      DEFAULT_STUN_ICE_SERVERS.some((s) =>
+        String(s.urls).includes("stun.cloudflare.com:3478")
+      )
+    );
+    assert.equal(
+      DEFAULT_STUN_ICE_SERVERS.some((s) =>
+        String(s.urls).includes("stun.l.google.com")
+      ),
+      false
     );
   });
 

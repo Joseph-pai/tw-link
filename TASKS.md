@@ -43,11 +43,12 @@
 
 - [x] **T-20a 優化切分頁自動連線、重連按鈕與受控端重試（v0.4.0）**：切到「遠端桌面預覽」自動建立 `DESKTOP` 連線、新增「重新連線桌面」按鈕、改善 `ICE: new` 提示、受控端取消分享視窗後可正常重試
 - [x] **T-20b 雙出口模式選擇、WebRTC DataChannel 內建代理與日期時間顯示（v0.5.0）**：支援切換「WebRTC DataChannel 內建代理（免 VPS）」與「WireGuard VPN（需 VPS）」；新增 `fetch_egress_url` 安全代理測試、台北端無頭自動接聽 `GATEWAY` 與 `#id` 改顯示完整日期時間
-- [x] **T-20c 修復 DataChannel `closed` 競態與本機出口 IP `Load failed`（v0.5.1）**：切換至出口代理時優先沿用既有已開啟的 DataChannel、防止已關閉的舊 bridge 覆蓋狀態；本機出口 IP 檢測改用 Rust `curl` 並支援多備援端點
+- [x] **T-20c 修復 DataChannel `closed` 競態與本機出口 IP `Load failed`（v0.5.1）**：**已實測成功！** 透過 WebRTC DataChannel 查詢台北出口 IP 回傳 `36.229.225.33`（`HTTP 200 · 980ms`）
+- [x] **T-20d 優化免 VPN 連線（v0.5.2）**：移除預設受阻的 Google STUN、將 TURN 置頂、`GATEWAY` 改為 `dataChannelOnly` offer，並預設開啟「強制 TURN 中繼（免 VPN）」
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.5.1` 的「透過台北查詢出口 IP」與其他優化回饋
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.5.2` 在**不開 VPN** 下的出口代理連線，並整理下一階段統一優化項目
 
 ## 待辦項目（BACKLOG）
 

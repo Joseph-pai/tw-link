@@ -2,6 +2,16 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.5.2] - 2026-12-28
+
+### Fixed & Improved
+- **Verified live Taipei egress proxy**: Confirmed `v0.5.1` returned Taipei exit IP `36.229.225.33` (`HTTP 200 · 980ms`) via WebRTC DataChannel.
+- **No-VPN mainland China connectivity**:
+  - Replaced blocked Google STUN defaults with China-reachable STUN (`stun.relay.metered.ca:80`, `stun.cloudflare.com:3478`, `stun.qq.com:3478`) and placed configured TURN servers first.
+  - Added `dataChannelOnly: true` offer option for `GATEWAY` proxy mode so no unnecessary `recvonly` video transceiver slows negotiation.
+  - Added **「強制 TURN 中繼：開啟（免 VPN）」** toggle (`iceTransportPolicy: "relay"`, enabled by default for the egress proxy) to connect straight via `turns:...:443?transport=tcp` without waiting on blocked direct UDP/STUN.
+- **Version bump**: Updated workspace version and UI badge to `v0.5.2`.
+
 ## [v0.5.1] - 2026-12-28
 
 ### Fixed
