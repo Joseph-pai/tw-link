@@ -37,11 +37,14 @@
 - [x] **T-15 台北 Windows 遠端鍵鼠操控（`SendInput` / `user32.dll` FFI）**：`src-tauri/src/main.rs` 新增 `inject_remote_input`（支援滑鼠移動、左右中鍵、滾輪與鍵盤按鍵，拒絕剪貼簿與檔案傳輸），前端 `RemoteDesktopViewer` 經 DataChannel 即時送出
 - [x] **T-19 版本管理與推送自動打包 CI**：升級至 `v0.2.0`、建立 `CHANGELOG.md`，並讓每次推送 `main` 或 `v*` tag 時 GitHub Actions 自動打包 Intel DMG、Apple Silicon DMG 與 Windows EXE
 
+- [x] **T-15b 實機驗證遠端桌面畫面與操控**：**已實測確認 `STREAMING · ICE: connected` 看到台北 Windows 桌面並可使用遠端操控！**（待後續統一優化體驗）
+- [x] **T-16 WireGuard Gateway 診斷與環境檢查（v0.3.0）**：新增唯讀 Tauri 命令 `get_gateway_environment`（偵測本機 `wg`/`wireguard.exe` 與 Windows IP Forwarding 狀態）與 `preview_gateway_template`（去敏設定預覽）；升級 `NetworkDiagnosticsPage.tsx` 支援全流量／分流切換、CIDR 驗證、Kill Switch 開關、即時出口 IP 檢測與環境檢查
+- [ ] **T-16b 實際 WireGuard 隧道與 UDP Relay 部署實測**：需搭配支援 UDP 的 VPS 中繼節點（`services/relay`）完成整機台灣出口 IP 流量接管
+
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-15b 實機驗證遠端滑鼠點擊／打字操控**：安裝 `v0.2.0` 後由上海 Mac 操作台北 Windows 桌面程式
+- [ ] **T-20 使用者實測優化清單**：待用戶完成全功能測試後整理回饋，下一階段統一優化
 
 ## 待辦項目（BACKLOG）
 
-- [ ] **T-16 WireGuard 虛擬網卡（Wintun）與 NAT 實機套用／回滾驗證**：完成上海端台灣出口 IP 實測與 DNS 洩漏檢測
 - [ ] **T-18 程式碼簽章與正式發版**：Windows Authenticode / macOS Apple 公證簽章

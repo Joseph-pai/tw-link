@@ -113,7 +113,8 @@ export function App() {
   const [localShareStream, setLocalShareStream] = useState<MediaStream | null>(null);
   const [rtcConnectionState, setRtcConnectionState] = useState<string | null>(null);
   const [rtcBridge, setRtcBridge] = useState<WebRtcPollingBridge | null>(null);
-  const [gatewayConfig] = useState(() => buildFullTunnelConfig());
+  const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
+  const [detectedExitIp, setDetectedExitIp] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState(() =>
     updateKillSwitchState(false, false)
   );
@@ -449,7 +450,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.2.0
+                v0.3.0
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -828,9 +829,12 @@ export function App() {
               config={gatewayConfig}
               killSwitch={killSwitch}
               transportPath={null}
-              exitIp={null}
+              exitIp={detectedExitIp}
               dnsLeakStatus="PENDING"
               windowsNatHealthy={false}
+              onConfigChange={setGatewayConfig}
+              onKillSwitchChange={setKillSwitch}
+              onExitIpDetected={setDetectedExitIp}
               onRecoverNetwork={() => setKillSwitch(recoverKillSwitchNetwork())}
             />
           )}

@@ -2,6 +2,15 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.3.0] - 2026-12-28
+
+### Added
+- **WireGuard Gateway readiness & diagnostics (`T-16`)**:
+  - Added read-only Tauri backend commands `get_gateway_environment` (detects local `wg`/`wireguard.exe` and Windows IPv4 forwarding status without mutating routes) and `preview_gateway_template` (redacted config preview, never exposes private keys).
+  - Upgraded `NetworkDiagnosticsPage.tsx` with interactive **Full Tunnel / Split Tunnel** mode switching, IPv4 CIDR validation, **Kill Switch** toggle with recovery hint, live **Exit IP check** (`api.ipify.org`), local WireGuard/NAT environment check, and redacted WireGuard config preview.
+- **Tauri IPC bridge**: Added `invokeGetGatewayEnvironment` and `invokePreviewGatewayTemplate` to `apps/desktop-client/src/services/tauri-bridge.ts`.
+- **Version bump**: Updated workspace version and UI badge to `v0.3.0`.
+
 ## [v0.2.0] - 2026-12-28
 
 ### Added

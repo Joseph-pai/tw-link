@@ -1,4 +1,19 @@
-import type { GatewayClientConfig, KillSwitchState } from "../services/gateway-config";
+import { useState } from "react";
+import {
+  buildFullTunnelConfig,
+  buildSplitTunnelConfig,
+  updateKillSwitchState,
+} from "../services/gateway-config";
+import type {
+  GatewayClientConfig,
+  KillSwitchState,
+  TunnelMode,
+} from "../services/gateway-config";
+import {
+  invokeGetGatewayEnvironment,
+  invokePreviewGatewayTemplate,
+} from "../services/tauri-bridge";
+import type { GatewayEnvironmentInfo } from "../services/tauri-bridge";
 
 interface NetworkDiagnosticsPageProps {
   config: GatewayClientConfig;
@@ -7,6 +22,9 @@ interface NetworkDiagnosticsPageProps {
   exitIp: string | null;
   dnsLeakStatus: "PENDING" | "PASS" | "LEAK_DETECTED";
   windowsNatHealthy: boolean;
+  onConfigChange?: (next: GatewayClientConfig) => void;
+  onKillSwitchChange?: (next: KillSwitchState) => void;
+  onExitIpDetected?: (ip: string) => void;
   onRecoverNetwork: () => void;
 }
 
@@ -17,29 +35,179 @@ export function NetworkDiagnosticsPage({
   exitIp,
   dnsLeakStatus,
   windowsNatHealthy,
+  onConfigChange,
+  onKillSwitchChange,
+  onExitIpDetected,
   onRecoverNetwork,
 }: NetworkDiagnosticsPageProps) {
+  const [splitInput, setSplitInput] = useState("10.0.0.0/8, 192.168.1.0/24");
+  const [cfgError, setCfgError] = useState<string | null>(null);
+  const [checkingIp, setCheckingIp] = useState(false);
+  const [envInfo, setEnvInfo] = useState<GatewayEnvironmentInfo | null>(null);
+  const [templatePreview, setTemplatePreview] = useState<string | null>(null);
+
+  const handleModeChange = (mode: TunnelMode) => {
+    setCfgError(null);
+    try {
+      const next =
+        mode === "FULL_TUNNEL"
+          ? buildFullTunnelConfig({ killSwitchEnabled: killSwitch.enabled })
+          : buildSplitTunnelConfig(
+              splitInput.split(",").map((s) => s.trim()),
+              { killSwitchEnabled: killSwitch.enabled }
+            );
+      onConfigChange?.(next);
+    } catch (err) {
+      setCfgError(err instanceof Error ? err.message : "CIDR 設定無效");
+    }
+  };
+
+  const handleCheckExitIp = async () => {
+    setCheckingIp(true);
+    setCfgError(null);
+    try {
+      const res = await fetch("https://api.ipify.org?format=json");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { ip?: string };
+      if (data.ip) {
+        onExitIpDetected?.(data.ip);
+      }
+    } catch (err) {
+      setCfgError(
+        err instanceof Error ? `出口 IP 檢測失敗：${err.message}` : "出口 IP 檢測失敗"
+      );
+    } finally {
+      setCheckingIp(false);
+    }
+  };
+
+  const handleInspectEnvironment = async () => {
+    setCfgError(null);
+    try {
+      const info = await invokeGetGatewayEnvironment();
+      setEnvInfo(info);
+      const preview = await invokePreviewGatewayTemplate(
+        config.mode,
+        config.allowedIpv4Cidrs,
+        config.mtu
+      );
+      setTemplatePreview(preview);
+    } catch (err) {
+      setCfgError(err instanceof Error ? err.message : "環境檢測失敗");
+    }
+  };
+
   return (
-    <section
-      style={{
-        border: "1px solid #d0d7de",
-        borderRadius: 10,
-        padding: 16,
-        display: "grid",
-        gap: 10,
-      }}
-    >
-      <h2 style={{ margin: 0 }}>網路與連線診斷</h2>
+    <section className="tw-card" style={{ display: "grid", gap: 14 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        <h2 style={{ margin: 0 }}>網路與連線診斷（WireGuard Gateway）</h2>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="tw-btn"
+            disabled={checkingIp}
+            onClick={() => void handleCheckExitIp()}
+          >
+            {checkingIp ? "檢測中..." : "檢測目前出口 IP"}
+          </button>
+          <button
+            type="button"
+            className="tw-btn"
+            onClick={() => void handleInspectEnvironment()}
+          >
+            檢查 WireGuard / NAT 環境
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          type="button"
+          className={`tw-tab ${config.mode === "FULL_TUNNEL" ? "active" : ""}`}
+          onClick={() => handleModeChange("FULL_TUNNEL")}
+        >
+          全流量（Full Tunnel）
+        </button>
+        <button
+          type="button"
+          className={`tw-tab ${config.mode === "SPLIT_TUNNEL" ? "active" : ""}`}
+          onClick={() => handleModeChange("SPLIT_TUNNEL")}
+        >
+          分流（Split Tunnel）
+        </button>
+        <button
+          type="button"
+          className="tw-btn"
+          onClick={() => {
+            const nextEnabled = !killSwitch.enabled;
+            onKillSwitchChange?.(
+              updateKillSwitchState(nextEnabled, transportPath !== null)
+            );
+          }}
+        >
+          {killSwitch.enabled ? "關閉 Kill Switch" : "開啟 Kill Switch"}
+        </button>
+      </div>
+
+      {config.mode === "SPLIT_TUNNEL" && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input
+            type="text"
+            value={splitInput}
+            onChange={(e) => setSplitInput(e.target.value)}
+            placeholder="例如：10.0.0.0/8, 192.168.1.0/24"
+            style={{
+              flex: 1,
+              minWidth: 220,
+              padding: "6px 10px",
+              borderRadius: 6,
+              border: "1px solid #d0d7de",
+            }}
+          />
+          <button
+            type="button"
+            className="tw-btn tw-btn-primary"
+            onClick={() => handleModeChange("SPLIT_TUNNEL")}
+          >
+            套用分流 CIDR
+          </button>
+        </div>
+      )}
+
+      {cfgError && (
+        <div
+          style={{
+            background: "#ffebe9",
+            border: "1px solid #cf222e",
+            color: "#82071e",
+            borderRadius: 6,
+            padding: 10,
+            fontSize: 13,
+          }}
+        >
+          {cfgError}
+        </div>
+      )}
+
       <ul style={{ margin: 0, paddingLeft: 20 }}>
         <li>
-          隧道模式：{config.mode === "FULL_TUNNEL" ? "全流量 (Full Tunnel)" : "分流 (Split Tunnel)"}
+          隧道模式：
+          {config.mode === "FULL_TUNNEL"
+            ? "全流量 (Full Tunnel)"
+            : "分流 (Split Tunnel)"}
         </li>
         <li>IPv4 路由範圍：{config.allowedIpv4Cidrs.join(", ")}</li>
-        <li>
-          IPv6 狀態：尚未驗證支援（{config.ipv6Policy}）
-        </li>
+        <li>IPv6 狀態：尚未驗證支援（{config.ipv6Policy}）</li>
         <li>通道類型：{transportPath ?? "未連線"}</li>
-        <li>目前出口 IP：{exitIp ?? "待量測"}</li>
+        <li>目前出口 IP：{exitIp ?? "待量測（可點上方按鈕實測）"}</li>
         <li>
           DNS 洩漏檢查：
           {dnsLeakStatus === "PASS"
@@ -48,7 +216,26 @@ export function NetworkDiagnosticsPage({
               ? "偵測到非預期 DNS"
               : "待檢測"}
         </li>
-        <li>Windows NAT 健康狀態：{windowsNatHealthy ? "正常（已備份可回滾）" : "待檢查"}</li>
+        <li>
+          Windows NAT 健康狀態：
+          {envInfo
+            ? envInfo.nat_forwarding_enabled === true
+              ? "IP Forwarding 已啟用（唯讀檢查）"
+              : envInfo.nat_forwarding_enabled === false
+                ? "IP Forwarding 尚未啟用（可安全備份後套用）"
+                : `${envInfo.platform} 平台無須 Windows NAT`
+            : windowsNatHealthy
+              ? "正常（已備份可回滾）"
+              : "待檢查"}
+        </li>
+        <li>
+          本機 WireGuard 工具：
+          {envInfo
+            ? envInfo.wireguard_cli_available
+              ? `已偵測（${envInfo.wireguard_exe_path}）`
+              : "尚未偵測到本機 wg/wireguard 執行檔"
+            : "待檢查"}
+        </li>
         <li>
           斷線保護 (Kill Switch)：
           {killSwitch.enabled
@@ -58,6 +245,22 @@ export function NetworkDiagnosticsPage({
             : "關閉"}
         </li>
       </ul>
+
+      {templatePreview && (
+        <pre
+          style={{
+            margin: 0,
+            background: "#0d1117",
+            color: "#c9d1d9",
+            padding: 12,
+            borderRadius: 8,
+            fontSize: 12,
+            overflowX: "auto",
+          }}
+        >
+          {templatePreview}
+        </pre>
+      )}
 
       {killSwitch.recoveryHint && (
         <div
@@ -69,11 +272,19 @@ export function NetworkDiagnosticsPage({
           }}
         >
           <p style={{ margin: "0 0 8px" }}>{killSwitch.recoveryHint}</p>
-          <button type="button" onClick={onRecoverNetwork}>
+          <button
+            type="button"
+            className="tw-btn"
+            onClick={onRecoverNetwork}
+          >
             復原網路（關閉 Kill Switch）
           </button>
         </div>
       )}
+
+      <div className="tw-muted" style={{ fontSize: 12 }}>
+        架構提醒：目前兩地皆無公網 IP，若要讓整台電腦所有流量真正走 WireGuard 出口，需搭配一個支援 UDP 的中繼節點（<code>services/relay</code> 部署於 VPS）或於台北路由器設定 UDP 轉發；本頁不會在未備份前自動修改您的 Windows 系統路由。
+      </div>
     </section>
   );
 }

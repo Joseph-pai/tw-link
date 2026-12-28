@@ -12,6 +12,101 @@ fn get_app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+#[derive(serde::Serialize)]
+struct GatewayEnvironmentInfo {
+    platform: &'static str,
+    wireguard_cli_available: bool,
+    wireguard_exe_path: Option<String>,
+    nat_rollback_supported: bool,
+    nat_forwarding_enabled: Option<bool>,
+}
+
+fn find_wireguard_binary() -> Option<String> {
+    #[cfg(windows)]
+    {
+        let candidates = [
+            r"C:\Program Files\WireGuard\wireguard.exe",
+            r"C:\Program Files\WireGuard\wg.exe",
+        ];
+        for path in candidates {
+            if std::path::Path::new(path).exists() {
+                return Some(path.to_string());
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let candidates = [
+            "/opt/homebrew/bin/wg",
+            "/usr/local/bin/wg",
+            "/usr/bin/wg",
+            "/Applications/WireGuard.app/Contents/MacOS/WireGuard",
+        ];
+        for path in candidates {
+            if std::path::Path::new(path).exists() {
+                return Some(path.to_string());
+            }
+        }
+        None
+    }
+}
+
+/// Read-only inspection of local WireGuard / NAT readiness.
+/// Never mutates Windows routes, NAT, or firewall rules.
+#[tauri::command]
+fn get_gateway_environment() -> GatewayEnvironmentInfo {
+    let wg_path = find_wireguard_binary();
+    #[cfg(windows)]
+    let forwarding = {
+        std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Get-NetIPInterface -AddressFamily IPv4 | Where-Object { $_.Forwarding -eq 'Enabled' } | Measure-Object).Count -gt 0",
+            ])
+            .output()
+            .ok()
+            .and_then(|out| {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_lowercase();
+                if s == "true" {
+                    Some(true)
+                } else if s == "false" {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+    };
+    #[cfg(not(windows))]
+    let forwarding: Option<bool> = None;
+
+    GatewayEnvironmentInfo {
+        platform: std::env::consts::OS,
+        wireguard_cli_available: wg_path.is_some(),
+        wireguard_exe_path: wg_path,
+        nat_rollback_supported: cfg!(windows),
+        nat_forwarding_enabled: forwarding,
+    }
+}
+
+/// Generates a redacted WireGuard configuration template summary for validation.
+/// Private keys must never be logged or returned in plaintext diagnostics.
+#[tauri::command]
+fn preview_gateway_template(mode: String, allowed_ips: Vec<String>, mtu: u16) -> Result<String, String> {
+    if allowed_ips.is_empty() {
+        return Err("allowed_ips must not be empty".to_string());
+    }
+    if !(576..=1500).contains(&mtu) {
+        return Err("mtu must be between 576 and 1500".to_string());
+    }
+    let summary = format!(
+        "[Interface]\n# PrivateKey = [STORED_LOCALLY_IN_OS_KEYCHAIN_OR_DPAPI]\nAddress = 10.99.0.2/24\nMTU = {mtu}\nDNS = 1.1.1.1, 8.8.8.8\n\n[Peer]\n# Mode = {mode}\n# PublicKey = <TAIPEI_HOST_WG_PUBLIC_KEY>\n# Endpoint = <RELAY_OR_PUBLIC_IP>:51820\nAllowedIPs = {}\nPersistentKeepalive = 25",
+        allowed_ips.join(", ")
+    );
+    Ok(summary)
+}
+
 /// Injects an authorized remote input event (pointer move/click, wheel, keyboard)
 /// into the Taipei Windows desktop. Explicitly rejects clipboard_sync and
 /// file_transfer_offer while those high-risk capabilities remain disabled.
@@ -189,6 +284,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_platform_info,
             get_app_version,
+            get_gateway_environment,
+            preview_gateway_template,
             inject_remote_input
         ])
         .run(tauri::generate_context!())
