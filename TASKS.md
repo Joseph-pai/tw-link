@@ -41,9 +41,11 @@
 - [x] **T-16 WireGuard Gateway 診斷與環境檢查（v0.3.0）**：新增唯讀 Tauri 命令 `get_gateway_environment`（偵測本機 `wg`/`wireguard.exe` 與 Windows IP Forwarding 狀態）與 `preview_gateway_template`（去敏設定預覽）；升級 `NetworkDiagnosticsPage.tsx` 支援全流量／分流切換、CIDR 驗證、Kill Switch 開關、即時出口 IP 檢測與環境檢查
 - [ ] **T-16b 實際 WireGuard 隧道與 UDP Relay 部署實測**：需搭配支援 UDP 的 VPS 中繼節點（`services/relay`）完成整機台灣出口 IP 流量接管
 
+- [x] **T-20a 優化切分頁自動連線、重連按鈕與受控端重試（v0.4.0）**：切到「遠端桌面預覽」自動建立 `DESKTOP` 連線、新增「重新連線桌面」按鈕、改善 `ICE: new` 提示、受控端取消分享視窗後可正常重試
+
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶完成全功能測試後整理回饋，下一階段統一優化
+- [ ] **T-20 使用者實測優化清單**：待用戶測試 `v0.4.0`（含右上角「檢測目前出口 IP」、「檢查 WireGuard / NAT 環境」）後整理其餘優化項目
 
 ## 待辦項目（BACKLOG）
 

@@ -10,6 +10,8 @@ interface RemoteDesktopViewerProps {
   snapshot: DesktopSessionSnapshot;
   remoteStream?: MediaStream | null;
   peerConnectionState?: string | null;
+  canReconnect?: boolean;
+  onReconnect?: () => void;
   onPresetChange: (preset: VideoPresetId) => void;
   onDisconnect: () => void;
   onSendInput?: (event: RemoteInputEvent) => void;
@@ -25,6 +27,8 @@ export function RemoteDesktopViewer({
   snapshot,
   remoteStream = null,
   peerConnectionState = null,
+  canReconnect = false,
+  onReconnect,
   onPresetChange,
   onDisconnect,
   onSendInput,
@@ -96,6 +100,15 @@ export function RemoteDesktopViewer({
               </option>
             ))}
           </select>
+          {canReconnect && onReconnect && !remoteStream && (
+            <button
+              type="button"
+              className="tw-btn tw-btn-primary"
+              onClick={onReconnect}
+            >
+              重新連線桌面
+            </button>
+          )}
           <button type="button" className="tw-btn" onClick={onDisconnect}>
             中斷桌面
           </button>
@@ -211,7 +224,9 @@ export function RemoteDesktopViewer({
               {preset.fps}fps · {preset.preferredCodec}/{preset.fallbackCodec}）
             </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 8 }}>
-              請確認台北 Windows 端已開啟「<strong>遠端操控電腦共享</strong>」並允許螢幕分享
+              {peerConnectionState === "new"
+                ? "正在等待台北 Windows 端在彈出視窗確認共用螢幕（受 WebView2 安全限制，若逾時請點右上角「重新連線桌面」）。"
+                : "請確認台北 Windows 端已開啟「遠端操控電腦共享」並允許螢幕分享"}
             </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 6 }}>
               剪貼簿同步：{snapshot.capabilities.clipboardEnabled ? "開啟" : "預設關閉"}

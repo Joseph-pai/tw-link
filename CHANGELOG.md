@@ -2,6 +2,15 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.4.0] - 2026-12-28
+
+### Fixed & Improved
+- **Auto-connect when switching to `遠端桌面預覽` tab**: Clicking the viewer tab on a paired controller now automatically creates/starts a WebRTC `DESKTOP` session instead of sitting idle at `ICE: new`.
+- **In-viewer reconnect button**: Added a **「重新連線桌面」** button directly inside `RemoteDesktopViewer.tsx` whenever no stream is active.
+- **Clearer `ICE: new` guidance**: Explains that we are waiting for the Taipei Windows WebView2 screen-share prompt confirmation.
+- **Host auto-start retry**: Clears `autoStartedDesktopSessionRef` if `getDisplayMedia()` fails or is cancelled so subsequent retries trigger cleanly.
+- **Version bump**: Updated workspace version and UI badge to `v0.4.0`.
+
 ## [v0.3.0] - 2026-12-28
 
 ### Added

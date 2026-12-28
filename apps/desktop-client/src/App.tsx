@@ -375,6 +375,7 @@ export function App() {
       stream.getVideoTracks()[0]?.addEventListener("ended", () => {
         stopAllRtcAndShare();
         void stopRemoteSessions("DESKTOP");
+        autoStartedDesktopSessionRef.current = null;
         setState((prev) => ({
           ...prev,
           beingControlled: false,
@@ -383,8 +384,88 @@ export function App() {
         setStatusNotice("已停止分享台北桌面");
       });
     } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : "無法啟動螢幕分享");
+      // Allow retrying auto-start if the user dismissed the screen picker.
+      autoStartedDesktopSessionRef.current = null;
+      setErrorNotice(
+        err instanceof Error
+          ? `無法啟動螢幕分享（可點「立即啟動桌面分享」重試）：${err.message}`
+          : "無法啟動螢幕分享"
+      );
     }
+  };
+
+  const startControllerSession = (mode: "GATEWAY" | "DESKTOP") => {
+    if (!api || !state.localDevice || !state.currentPairing) return;
+    if (state.currentPairing.status !== "ACTIVE") return;
+
+    setErrorNotice(null);
+    void api
+      .createSession(state.currentPairing.id, state.localDevice.deviceId, mode)
+      .then((res) => {
+        setState((prev) => ({
+          ...prev,
+          connectionState: "CONNECTING",
+          activeMode: mode,
+        }));
+        if (mode === "DESKTOP") {
+          setDesktopSnapshot(
+            startViewerSession(
+              state.currentPairing!.id,
+              res.session.id,
+              res.session_token
+            )
+          );
+          rtcBridge?.close();
+          setRemoteStream(null);
+          const signaling = new PollingSignalingClient({
+            baseUrl: serverUrl,
+            getToken: () => accessToken,
+            pollIntervalMs: 2000,
+          });
+          const serverIce = (
+            res as { ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS }
+          ).ice_servers;
+          const bridge = new WebRtcPollingBridge({
+            signaling,
+            pairingId: state.currentPairing!.id,
+            localDeviceId: state.localDevice!.deviceId,
+            peerDeviceId: state.currentPairing!.host_device_id,
+            iceServers:
+              serverIce && serverIce.length > 0
+                ? serverIce
+                : DEFAULT_STUN_ICE_SERVERS,
+            onRemoteStream: (stream) => {
+              setRemoteStream(stream);
+              setDesktopSnapshot((prev) => ({
+                ...prev,
+                status: "STREAMING",
+              }));
+            },
+            onConnectionState: (connState) => {
+              setRtcConnectionState(connState);
+            },
+          });
+          bridge.startPolling();
+          setRtcConnectionState(bridge.pc.connectionState);
+          void bridge.createAndSendOffer().catch((err) => {
+            setErrorNotice(
+              err instanceof Error
+                ? `WebRTC 啟動失敗：${err.message}`
+                : "WebRTC 啟動失敗"
+            );
+          });
+          setRtcBridge(bridge);
+          setActiveTab("DESKTOP");
+        } else if (mode === "GATEWAY") {
+          setActiveTab("DIAGNOSTICS");
+          setStatusNotice(
+            "已建立台灣網路出口工作階段紀錄；實際 WireGuard 虛擬網卡與 Windows NAT 套用尚待搭配 UDP VPS 中繼，目前尚未接管系統流量。"
+          );
+        }
+      })
+      .catch((err) =>
+        setErrorNotice(err instanceof Error ? err.message : "建立連線失敗")
+      );
   };
 
   const stopRemoteSessions = async (mode?: "DESKTOP" | "GATEWAY") => {
@@ -450,7 +531,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.3.0
+                v0.4.0
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -543,7 +624,19 @@ export function App() {
             <button
               type="button"
               className={`tw-tab ${activeTab === "DESKTOP" ? "active" : ""}`}
-              onClick={() => setActiveTab("DESKTOP")}
+              onClick={() => {
+                setActiveTab("DESKTOP");
+                // Auto-start DESKTOP session when controller switches to viewer tab while idle.
+                if (
+                  state.localDevice?.role === "CONTROLLER" &&
+                  state.currentPairing?.status === "ACTIVE" &&
+                  !remoteStream &&
+                  desktopSnapshot.status !== "CONNECTING" &&
+                  desktopSnapshot.status !== "STREAMING"
+                ) {
+                  startControllerSession("DESKTOP");
+                }
+              }}
             >
               遠端桌面預覽
             </button>
@@ -614,79 +707,7 @@ export function App() {
                       setErrorNotice(err instanceof Error ? err.message : "解綁失敗")
                     );
                 }}
-                onConnect={(mode) => {
-                  if (!api || !state.localDevice || !state.currentPairing) return;
-                  void api
-                    .createSession(
-                      state.currentPairing.id,
-                      state.localDevice.deviceId,
-                      mode
-                    )
-                    .then((res) => {
-                      setState((prev) => ({
-                        ...prev,
-                        connectionState: "CONNECTING",
-                        activeMode: mode,
-                      }));
-                      if (mode === "DESKTOP") {
-                        setDesktopSnapshot(
-                          startViewerSession(
-                            state.currentPairing!.id,
-                            res.session.id,
-                            res.session_token
-                          )
-                        );
-                        rtcBridge?.close();
-                        const signaling = new PollingSignalingClient({
-                          baseUrl: serverUrl,
-                          getToken: () => accessToken,
-                          pollIntervalMs: 2000,
-                        });
-                        const serverIce = (
-                          res as { ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS }
-                        ).ice_servers;
-                        const bridge = new WebRtcPollingBridge({
-                          signaling,
-                          pairingId: state.currentPairing!.id,
-                          localDeviceId: state.localDevice!.deviceId,
-                          peerDeviceId: state.currentPairing!.host_device_id,
-                          iceServers:
-                            serverIce && serverIce.length > 0
-                              ? serverIce
-                              : DEFAULT_STUN_ICE_SERVERS,
-                          onRemoteStream: (stream) => {
-                            setRemoteStream(stream);
-                            setDesktopSnapshot((prev) => ({
-                              ...prev,
-                              status: "STREAMING",
-                            }));
-                          },
-                          onConnectionState: (connState) => {
-                            setRtcConnectionState(connState);
-                          },
-                        });
-                        bridge.startPolling();
-                        setRtcConnectionState(bridge.pc.connectionState);
-                        void bridge.createAndSendOffer().catch((err) => {
-                          setErrorNotice(
-                            err instanceof Error
-                              ? `WebRTC 啟動失敗：${err.message}`
-                              : "WebRTC 啟動失敗"
-                          );
-                        });
-                        setRtcBridge(bridge);
-                        setActiveTab("DESKTOP");
-                      } else if (mode === "GATEWAY") {
-                        setActiveTab("DIAGNOSTICS");
-                        setStatusNotice(
-                          "已建立台灣網路出口工作階段紀錄；實際 WireGuard 虛擬網卡與 Windows NAT 套用（T-16）尚待整合至原生背景服務，目前尚未接管系統流量。"
-                        );
-                      }
-                    })
-                    .catch((err) =>
-                      setErrorNotice(err instanceof Error ? err.message : "建立連線失敗")
-                    );
-                }}
+                onConnect={(mode) => startControllerSession(mode)}
                 onDisconnect={() => {
                   setState((prev) => ({
                     ...prev,
@@ -799,6 +820,11 @@ export function App() {
               snapshot={desktopSnapshot}
               remoteStream={remoteStream}
               peerConnectionState={rtcConnectionState}
+              canReconnect={
+                state.localDevice?.role === "CONTROLLER" &&
+                state.currentPairing?.status === "ACTIVE"
+              }
+              onReconnect={() => startControllerSession("DESKTOP")}
               onPresetChange={(preset) =>
                 setDesktopSnapshot((prev) => ({ ...prev, preset }))
               }
