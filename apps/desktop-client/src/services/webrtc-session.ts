@@ -1,5 +1,10 @@
-import type { IceServerEntry } from "../../../../services/control-plane/src/security/ice-servers.ts";
 import { PollingSignalingClient } from "./polling-signaling.ts";
+
+export interface IceServerEntry {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
 
 export interface WebRtcBridgeOptions {
   signaling: PollingSignalingClient;
