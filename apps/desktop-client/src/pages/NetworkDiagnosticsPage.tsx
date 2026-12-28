@@ -1,6 +1,9 @@
 import { useState } from "react";
 import type { EgressMode, ProxyHttpResponse } from "../services/egress-proxy";
-import { validateEgressTestUrl } from "../services/egress-proxy";
+import {
+  extractExitIpFromResponse,
+  validateEgressTestUrl,
+} from "../services/egress-proxy";
 import {
   buildFullTunnelConfig,
   buildSplitTunnelConfig,
@@ -12,6 +15,7 @@ import type {
   TunnelMode,
 } from "../services/gateway-config";
 import {
+  invokeFetchEgressUrl,
   invokeGetGatewayEnvironment,
   invokePreviewGatewayTemplate,
 } from "../services/tauri-bridge";
@@ -91,17 +95,37 @@ export function NetworkDiagnosticsPage({
   const handleCheckExitIp = async () => {
     setCheckingIp(true);
     setCfgError(null);
+    const endpoints = [
+      "https://api.ipify.org?format=json",
+      "https://ifconfig.me/ip",
+      "https://httpbin.org/ip",
+    ];
+    let lastErr = "無法連線至 IP 檢測服務";
     try {
-      const res = await fetch("https://api.ipify.org?format=json");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { ip?: string };
-      if (data.ip) {
-        onExitIpDetected?.(data.ip);
+      for (const ep of endpoints) {
+        try {
+          // Prefer native Rust curl inside Tauri to avoid WebView CORS/Load failed.
+          const nativeRes = await invokeFetchEgressUrl(ep);
+          let body = "";
+          if (nativeRes !== null) {
+            const marker = "\n__TWLINK_STATUS__:";
+            const idx = nativeRes.lastIndexOf(marker);
+            body = idx >= 0 ? nativeRes.slice(0, idx) : nativeRes;
+          } else {
+            const res = await fetch(ep);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            body = await res.text();
+          }
+          const detected = extractExitIpFromResponse(body);
+          if (detected) {
+            onExitIpDetected?.(detected);
+            return;
+          }
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+        }
       }
-    } catch (err) {
-      setCfgError(
-        err instanceof Error ? `出口 IP 檢測失敗：${err.message}` : "出口 IP 檢測失敗"
-      );
+      setCfgError(`出口 IP 檢測失敗：${lastErr}`);
     } finally {
       setCheckingIp(false);
     }

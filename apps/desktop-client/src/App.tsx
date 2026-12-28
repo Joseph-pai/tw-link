@@ -566,7 +566,13 @@ export function App() {
         } else if (mode === "GATEWAY") {
           setActiveTab("DIAGNOSTICS");
           if (egressMode === "WEBRTC_PROXY") {
+            if (rtcBridge && rtcBridge.isDataChannelOpen()) {
+              setDataChannelState("open");
+              setStatusNotice("已沿用現有 WebRTC DataChannel，可直接點擊「查詢台北出口 IP」！");
+              return;
+            }
             rtcBridge?.close();
+            setDataChannelState("connecting");
             const signaling = new PollingSignalingClient({
               baseUrl: serverUrl,
               getToken: () => accessToken,
@@ -751,7 +757,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.5.0
+                v0.5.1
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>

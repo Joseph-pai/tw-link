@@ -103,10 +103,12 @@ export class WebRtcPollingBridge {
     };
 
     pc.onconnectionstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
       this.options.onConnectionState?.(pc.connectionState);
     };
 
     pc.ondatachannel = (event) => {
+      if (this.closed || this.pc !== pc) return;
       this.attachDataChannel(event.channel);
     };
 
@@ -141,14 +143,27 @@ export class WebRtcPollingBridge {
 
   private attachDataChannel(channel: RTCDataChannel) {
     this.dataChannel = channel;
-    this.options.onDataChannelState?.(channel.readyState);
-    channel.onopen = () => this.options.onDataChannelState?.(channel.readyState);
-    channel.onclose = () => this.options.onDataChannelState?.(channel.readyState);
+    if (!this.closed) {
+      this.options.onDataChannelState?.(channel.readyState);
+    }
+    channel.onopen = () => {
+      if (this.closed || this.dataChannel !== channel) return;
+      this.options.onDataChannelState?.(channel.readyState);
+    };
+    channel.onclose = () => {
+      if (this.closed || this.dataChannel !== channel) return;
+      this.options.onDataChannelState?.(channel.readyState);
+    };
     channel.onmessage = (event) => {
+      if (this.closed || this.dataChannel !== channel) return;
       if (typeof event.data === "string") {
         this.options.onDataChannelMessage?.(event.data);
       }
     };
+  }
+
+  isDataChannelOpen(): boolean {
+    return this.dataChannel?.readyState === "open";
   }
 
   sendControlMessage(payload: Record<string, unknown>): boolean {

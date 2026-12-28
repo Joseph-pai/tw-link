@@ -2,6 +2,13 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.5.1] - 2026-12-28
+
+### Fixed
+- **DataChannel reuse & closed-callback race**: Reuses an already-open WebRTC `DataChannel` when switching to the Taiwan Egress Proxy instead of tearing it down, and guards `onconnectionstatechange` / `ondatachannel` / `onopen` / `onclose` / `onmessage` callbacks so stale closed bridges cannot overwrite live UI state with `closed`.
+- **Native Rust exit IP check**: `檢測本機目前出口 IP` now uses native Rust `curl` (`fetch_egress_url`) with multi-endpoint fallback (`api.ipify.org`, `ifconfig.me/ip`, `httpbin.org/ip`) to avoid macOS WKWebView `Load failed` errors.
+- **Version bump**: Updated workspace version and UI badge to `v0.5.1`.
+
 ## [v0.5.0] - 2026-12-28
 
 ### Added & Improved
