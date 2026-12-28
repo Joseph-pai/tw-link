@@ -29,8 +29,12 @@ export function RemoteDesktopViewer({
   const preset = VIDEO_PRESETS[snapshot.preset];
 
   useEffect(() => {
-    if (videoRef.current && remoteStream) {
-      videoRef.current.srcObject = remoteStream;
+    const video = videoRef.current;
+    if (video && remoteStream) {
+      video.srcObject = remoteStream;
+      void video.play().catch(() => {
+        // WKWebView autoplay requires muted=true (already set on <video>).
+      });
     }
   }, [remoteStream]);
 
@@ -112,6 +116,7 @@ export function RemoteDesktopViewer({
           <video
             ref={videoRef}
             autoPlay
+            muted
             playsInline
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />

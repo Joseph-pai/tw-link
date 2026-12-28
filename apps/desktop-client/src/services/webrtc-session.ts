@@ -12,6 +12,11 @@ export interface WebRtcBridgeOptions {
   localDeviceId: string;
   peerDeviceId: string;
   iceServers: IceServerEntry[];
+  /**
+   * Ignore signaling messages older than this window (ms) relative to when
+   * the bridge was created, preventing stale offers/ICE from corrupting reconnects.
+   */
+  staleSignalWindowMs?: number;
   onRemoteStream?: (stream: MediaStream) => void;
   onConnectionState?: (state: RTCPeerConnectionState) => void;
   onDataChannelMessage?: (data: string) => void;
@@ -33,26 +38,45 @@ export function isWebRtcSignalEvent(type: string): type is SignalingEventType {
   );
 }
 
+export function isFreshSignalMessage(
+  createdAtIso: string,
+  bridgeStartedAtMs: number,
+  maxAgeMs = 30_000
+): boolean {
+  const ts = Date.parse(createdAtIso);
+  if (!Number.isFinite(ts)) return true;
+  return ts >= bridgeStartedAtMs - maxAgeMs;
+}
+
 /**
  * Manages a real browser/WebView RTCPeerConnection using Netlify HTTP polling
- * for SDP/ICE exchange and free public STUN servers for direct P2P traversal.
+ * for SDP/ICE exchange, TURN relay fallback, ICE candidate queuing, and
+ * clean renegotiation when the peer reconnects.
  */
 export class WebRtcPollingBridge {
-  readonly pc: RTCPeerConnection;
+  pc: RTCPeerConnection;
   private readonly options: WebRtcBridgeOptions;
+  private readonly startedAtMs = Date.now();
   private dataChannel: RTCDataChannel | null = null;
+  private localStream: MediaStream | null = null;
+  private pendingCandidates: RTCIceCandidateInit[] = [];
   private pollTimer: number | null = null;
   private closed = false;
+  private remoteStreamFallback: MediaStream | null = null;
 
   constructor(options: WebRtcBridgeOptions) {
     this.options = options;
-    this.pc = new RTCPeerConnection({
-      iceServers: (options.iceServers.length > 0
-        ? options.iceServers
+    this.pc = this.createPeerConnection();
+  }
+
+  private createPeerConnection(): RTCPeerConnection {
+    const pc = new RTCPeerConnection({
+      iceServers: (this.options.iceServers.length > 0
+        ? this.options.iceServers
         : DEFAULT_STUN_ICE_SERVERS) as RTCIceServer[],
     });
 
-    this.pc.onicecandidate = (event) => {
+    pc.onicecandidate = (event) => {
       if (!event.candidate || this.closed) return;
       void this.options.signaling.sendSignal({
         pairing_id: this.options.pairingId,
@@ -63,20 +87,55 @@ export class WebRtcPollingBridge {
       });
     };
 
-    this.pc.ontrack = (event) => {
-      const stream = event.streams[0];
-      if (stream && this.options.onRemoteStream) {
-        this.options.onRemoteStream(stream);
+    pc.ontrack = (event) => {
+      if (!this.options.onRemoteStream) return;
+      // WKWebView/Safari may omit event.streams[0]; build a MediaStream fallback from track.
+      if (event.streams && event.streams[0]) {
+        this.options.onRemoteStream(event.streams[0]);
+      } else if (event.track) {
+        if (!this.remoteStreamFallback) {
+          this.remoteStreamFallback = new MediaStream();
+        }
+        this.remoteStreamFallback.addTrack(event.track);
+        this.options.onRemoteStream(this.remoteStreamFallback);
       }
     };
 
-    this.pc.onconnectionstatechange = () => {
-      this.options.onConnectionState?.(this.pc.connectionState);
+    pc.onconnectionstatechange = () => {
+      this.options.onConnectionState?.(pc.connectionState);
     };
 
-    this.pc.ondatachannel = (event) => {
+    pc.ondatachannel = (event) => {
       this.attachDataChannel(event.channel);
     };
+
+    return pc;
+  }
+
+  private resetPeerConnectionForNewOffer() {
+    this.pendingCandidates = [];
+    this.remoteStreamFallback = null;
+    this.dataChannel?.close();
+    this.dataChannel = null;
+    this.pc.close();
+    this.pc = this.createPeerConnection();
+    if (this.localStream) {
+      for (const track of this.localStream.getTracks()) {
+        this.pc.addTrack(track, this.localStream);
+      }
+    }
+  }
+
+  private async flushPendingCandidates() {
+    const queued = this.pendingCandidates;
+    this.pendingCandidates = [];
+    for (const cand of queued) {
+      try {
+        await this.pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // Ignore incompatible stale candidates.
+      }
+    }
   }
 
   private attachDataChannel(channel: RTCDataChannel) {
@@ -97,6 +156,7 @@ export class WebRtcPollingBridge {
   }
 
   addLocalMediaStream(stream: MediaStream) {
+    this.localStream = stream;
     for (const track of stream.getTracks()) {
       this.pc.addTrack(track, stream);
     }
@@ -107,6 +167,13 @@ export class WebRtcPollingBridge {
       ordered: true,
     });
     this.attachDataChannel(channel);
+
+    // Explicit recvonly video transceiver improves WKWebView/Safari track negotiation.
+    if (
+      this.pc.getTransceivers().every((tr) => tr.receiver.track.kind !== "video")
+    ) {
+      this.pc.addTransceiver("video", { direction: "recvonly" });
+    }
 
     const offer = await this.pc.createOffer({
       offerToReceiveVideo: true,
@@ -130,9 +197,19 @@ export class WebRtcPollingBridge {
     if (this.closed || !isWebRtcSignalEvent(eventType)) return;
 
     if (eventType === "SIGNAL_OFFER" && payload.sdp) {
+      // Allow seamless reconnect when the controller sends a fresh offer to a busy/failed host PC.
+      if (
+        this.pc.signalingState !== "stable" ||
+        this.pc.remoteDescription !== null ||
+        this.pc.connectionState === "failed" ||
+        this.pc.connectionState === "disconnected"
+      ) {
+        this.resetPeerConnectionForNewOffer();
+      }
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
       );
+      await this.flushPendingCandidates();
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
       await this.options.signaling.sendSignal({
@@ -143,18 +220,28 @@ export class WebRtcPollingBridge {
         payload: { sdp: answer },
       });
     } else if (eventType === "SIGNAL_ANSWER" && payload.sdp) {
+      if (this.pc.signalingState !== "have-local-offer") return;
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
       );
+      await this.flushPendingCandidates();
     } else if (eventType === "SIGNAL_ICE" && payload.candidate) {
-      await this.pc.addIceCandidate(
-        new RTCIceCandidate(payload.candidate as RTCIceCandidateInit)
-      );
+      const cand = payload.candidate as RTCIceCandidateInit;
+      if (!this.pc.remoteDescription) {
+        this.pendingCandidates.push(cand);
+        return;
+      }
+      try {
+        await this.pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // Ignore stale ICE candidates from previous session attempts.
+      }
     }
   }
 
   startPolling() {
     if (this.pollTimer !== null) return;
+    const maxAgeMs = this.options.staleSignalWindowMs ?? 30_000;
     const poll = async () => {
       if (this.closed) return;
       try {
@@ -163,6 +250,9 @@ export class WebRtcPollingBridge {
         );
         for (const msg of messages) {
           if (msg.pairing_id !== this.options.pairingId) continue;
+          if (!isFreshSignalMessage(msg.created_at, this.startedAtMs, maxAgeMs)) {
+            continue;
+          }
           await this.handleIncomingSignal(msg.event_type, msg.payload);
         }
       } catch {
@@ -182,6 +272,7 @@ export class WebRtcPollingBridge {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
+    this.pendingCandidates = [];
     this.dataChannel?.close();
     this.dataChannel = null;
     this.pc.close();

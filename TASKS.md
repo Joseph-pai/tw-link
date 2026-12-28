@@ -30,9 +30,11 @@
 
 ---
 
+- [x] **T-17 接入 TURN 中繼伺服器**：已接入 Metered 新加坡 TURN（`sg.relay.metered.ca`），**上海↔台北雙端實測已成功達成 `ICE: connected`！**
+
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-17 接入 TURN 中繼伺服器**：已支援靜態帳密 TURN（`TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL`）與 HMAC `coturn`；待填入免費 TURN 憑證實測 `ICE: connected`
+- [ ] **T-17b 修復 `ICE: connected` 黑畫面與重連 `ICE: failed`**：已補上 `recvonly` video transceiver、`ontrack` 無 `streams[0]` fallback、`<video muted>` + `play()`、舊訊號過濾、ICE candidate 排隊與主控端重連自動重建 `RTCPeerConnection`；待雙端新版實測畫面顯示
 
 ## 待辦項目（BACKLOG）
 
