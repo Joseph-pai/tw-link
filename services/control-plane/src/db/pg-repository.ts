@@ -201,6 +201,35 @@ export class PostgresControlPlaneRepository {
       );
     }
 
+    // Deduplicate same owner + device_name + platform + role so reinstalling
+    // or re-logging in on the same PC does not leave stale duplicate entries.
+    const existing = await this.pool.query(
+      `SELECT id FROM devices
+       WHERE owner_user_id = $1
+         AND device_name = $2
+         AND platform = $3
+         AND role = $4
+         AND revoked_at IS NULL
+       ORDER BY last_seen_at DESC
+       LIMIT 1`,
+      [ownerUserId, deviceName, platform, role]
+    );
+
+    if (existing.rows[0]?.id) {
+      const existingId = String(existing.rows[0].id);
+      const updated = await this.pool.query(
+        `UPDATE devices
+         SET app_version = $2, public_key = $3, presence = 'ONLINE', last_seen_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [existingId, appVersion, publicKey]
+      );
+      return {
+        device: mapDeviceSummary(updated.rows[0] as Record<string, unknown>),
+        device_token: signUserToken(ownerUserId, `device:${existingId}`),
+      };
+    }
+
     const id = randomUUID();
     const res = await this.pool.query(
       `INSERT INTO devices (id, owner_user_id, device_name, platform, app_version, role, public_key, presence, last_seen_at)
@@ -227,6 +256,33 @@ export class PostgresControlPlaneRepository {
       [ownerUserId]
     );
     return res.rows.map((r) => mapDeviceSummary(r as Record<string, unknown>));
+  }
+
+  async revokeDevice(ownerUserId: string, deviceId: string): Promise<{ revoked: true }> {
+    const res = await this.pool.query(
+      `UPDATE devices
+       SET revoked_at = NOW(), presence = 'OFFLINE'
+       WHERE id = $1 AND owner_user_id = $2
+       RETURNING id`,
+      [deviceId, ownerUserId]
+    );
+    if (res.rows.length === 0) {
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 404, "Device not found");
+    }
+    await this.pool.query(
+      `UPDATE pairings
+       SET status = 'REVOKED', unbound_at = NOW(), end_reason = 'DEVICE_REVOKED'
+       WHERE (controller_device_id = $1 OR host_device_id = $1)
+         AND status IN ('PENDING', 'ACTIVE')`,
+      [deviceId]
+    );
+    await this.audit({
+      actor_user_id: ownerUserId,
+      actor_device_id: deviceId,
+      target_id: deviceId,
+      action: "REVOKE",
+    });
+    return { revoked: true };
   }
 
   async heartbeat(ownerUserId: string, deviceId: string) {

@@ -109,6 +109,9 @@ export function RemoteDesktopViewer({
               等待台北端 WebRTC 視訊串流（{preset.width}×{preset.height} @{" "}
               {preset.fps}fps · {preset.preferredCodec}/{preset.fallbackCodec}）
             </div>
+            <div style={{ fontSize: 12, color: "#8b949e", marginTop: 8 }}>
+              請確認台北 Windows 端已點擊「<strong>開始分享桌面畫面（WebRTC P2P 實測）</strong>」並選擇要分享的螢幕
+            </div>
             <div style={{ fontSize: 12, color: "#8b949e", marginTop: 6 }}>
               剪貼簿同步：{snapshot.capabilities.clipboardEnabled ? "開啟" : "預設關閉"}
               {" · "}

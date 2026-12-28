@@ -6,6 +6,7 @@ interface ControllerHomeProps {
   t: Messages;
   state: DesktopAppState;
   onRequestPairing: (hostDeviceId: string) => void;
+  onRemoveHost?: (hostDeviceId: string) => void;
   onUnbind: () => void;
   onConnect: (mode: SessionMode) => void;
   onDisconnect: () => void;
@@ -15,6 +16,7 @@ export function ControllerHome({
   t,
   state,
   onRequestPairing,
+  onRemoveHost,
   onUnbind,
   onConnect,
   onDisconnect,
@@ -110,12 +112,25 @@ export function ControllerHome({
                     <strong>{host.device_name}</strong> ({host.platform}) ·{" "}
                     {host.presence === "ONLINE" ? t.statusOnline : t.statusOffline}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onRequestPairing(host.device_id)}
-                  >
-                    {t.requestPairing}
-                  </button>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="tw-btn tw-btn-primary"
+                      onClick={() => onRequestPairing(host.device_id)}
+                    >
+                      {t.requestPairing}
+                    </button>
+                    {onRemoveHost && (
+                      <button
+                        type="button"
+                        className="tw-btn"
+                        style={{ color: "#cf222e" }}
+                        onClick={() => onRemoveHost(host.device_id)}
+                      >
+                        移除
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

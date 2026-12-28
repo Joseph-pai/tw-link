@@ -497,6 +497,23 @@ export function App() {
                       setErrorNotice(err instanceof Error ? err.message : "配對失敗")
                     );
                 }}
+                onRemoveHost={(hostDeviceId) => {
+                  if (!api) return;
+                  void api
+                    .revokeDevice(hostDeviceId)
+                    .then(() => {
+                      setState((prev) => ({
+                        ...prev,
+                        availableHosts: prev.availableHosts.filter(
+                          (h) => h.device_id !== hostDeviceId
+                        ),
+                      }));
+                      setStatusNotice("已移除舊設備紀錄");
+                    })
+                    .catch((err) =>
+                      setErrorNotice(err instanceof Error ? err.message : "移除失敗")
+                    );
+                }}
                 onUnbind={() => {
                   if (!api || !state.localDevice || !state.currentPairing) return;
                   void api
@@ -556,7 +573,14 @@ export function App() {
                           },
                         });
                         bridge.startPolling();
-                        void bridge.createAndSendOffer();
+                        setRtcConnectionState(bridge.pc.connectionState);
+                        void bridge.createAndSendOffer().catch((err) => {
+                          setErrorNotice(
+                            err instanceof Error
+                              ? `WebRTC 啟動失敗：${err.message}`
+                              : "WebRTC 啟動失敗"
+                          );
+                        });
                         setRtcBridge(bridge);
                         setActiveTab("DESKTOP");
                       }

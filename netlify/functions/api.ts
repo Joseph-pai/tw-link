@@ -122,6 +122,16 @@ export default async function handler(req: Request): Promise<Response> {
       );
     }
 
+    const revokeMatch = path.match(/^\/api\/devices\/([^/]+)\/revoke$/);
+    if (method === "POST" && revokeMatch?.[1]) {
+      return json(
+        200,
+        pg
+          ? await pg.revokeDevice(user.id, revokeMatch[1])
+          : memStore.revokeDevice(user.id, revokeMatch[1])
+      );
+    }
+
     if (method === "GET" && path === "/api/hosts/available") {
       const ctrlId = url.searchParams.get("controller_device_id") ?? "";
       return json(

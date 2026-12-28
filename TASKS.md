@@ -26,7 +26,8 @@
 
 - [x] **T-12 真實 WebRTC P2P 信令橋接**：已建立 `webrtc-session.ts`（Netlify `/api/signaling/send` + `/api/signaling/poll`、免費公共 STUN、SDP Offer/Answer、ICE 交換與 DataChannel 傳送），並整合至 `App.tsx`
 - [x] **T-13 即時遠端桌面視訊播放與螢幕分享通道**：`RemoteDesktopViewer.tsx` 接入 `<video>` 播放真實串流；`HostHome.tsx` 新增一鍵「開始分享桌面畫面（WebRTC P2P 實測）」與停止／中止控制
-- [x] **T-14 上海－台北雙端實機 1:1 配對驗證**：**已實測成功！** 上海 `SH-MacBook-01` 與台北 Windows 透過 Netlify + Neon PostgreSQL 完成註冊、清單顯示、發起配對與受控端同意（並修復配對成功提示與顯示友善設備名稱）
+- [x] **T-14 上海－台北雙端實機 1:1 配對驗證**：**已實測成功！** 上海 `SH-MacBook-01` 與台北 `TPE-Win-01` 透過 Netlify + Neon PostgreSQL 完成註冊、友善名稱顯示、配對成功提示與手動解綁
+- [x] **T-14a 設備去重與移除舊設備**：重裝／重複登入同名設備自動複用既有紀錄不再重複出現；新增 `POST /api/devices/:id/revoke` 與清單「移除」按鈕
 
 ---
 
