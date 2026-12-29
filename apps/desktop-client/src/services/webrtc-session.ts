@@ -436,6 +436,13 @@ export class WebRtcPollingBridge {
         (!includeVideo && this.pc.getSenders().some((s) => s.track?.kind === "video"))
       ) {
         this.resetPeerConnectionForNewOffer(includeVideo);
+      } else if (!includeVideo) {
+        // Ensure no stale video sender remains when answering a DataChannel-only GATEWAY offer.
+        for (const sender of this.pc.getSenders()) {
+          if (sender.track?.kind === "video") {
+            this.pc.removeTrack(sender);
+          }
+        }
       }
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)

@@ -2,6 +2,15 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.7] - 2026-12-29
+
+### Fixed & Optimized
+- **Eliminated 10–30 second proxy stall caused by concurrent 720p@30fps desktop video**:
+  - Paired controller/host logs from `v0.7.6` proved Taipei connected to Google/PChome in ~50 ms, but `tcp_open`/`tcp_opened` stalled 10–18 s over the TURN link (causing Chrome `net_error -100` timeouts) because `GATEWAY` offers still included `hasVideo=true` and streamed 30fps desktop video alongside HTTP proxy traffic.
+  - Switched `GATEWAY` offers back to **`dataChannelOnly: true`** (now safe thanks to `offer_id` correlation + `offerHasVideo()` + single-bridge enforcement), freeing 100% of relay bandwidth for web browsing.
+  - Prioritized control packets (`tcp_open`, `tcp_opened`, `tcp_close`) ahead of bulk `tcp_data` chunks in the `drain` loop and tightened the `tcp_data` `bufferedAmount` backpressure threshold to `128 KB`.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.7`.
+
 ## [v0.7.6] - 2026-12-29
 
 ### Fixed

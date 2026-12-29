@@ -554,11 +554,17 @@ export function App() {
         return;
       }
 
+      // Prioritize control packets (tcp_open/tcp_opened/tcp_close) ahead of bulk tcp_data
+      // so new browser TLS handshakes are never starved behind large downloads.
       inFlight = true;
       const drain = isHost ? invokeDrainHostTx() : invokeDrainProxyTx();
       void drain
         .then((messages) => {
-          for (const msg of messages) {
+          const ordered = [
+            ...messages.filter((m) => m.type !== "tcp_data"),
+            ...messages.filter((m) => m.type === "tcp_data"),
+          ];
+          for (const msg of ordered) {
             if (msg.type === "tcp_open") {
               connLogger.info(
                 "PROXY",
@@ -573,7 +579,10 @@ export function App() {
               );
             }
             const payload = msg as unknown as Record<string, unknown>;
-            if (rtcBridge.getDataChannelBufferedAmount() > 512_000) {
+            if (
+              msg.type === "tcp_data" &&
+              rtcBridge.getDataChannelBufferedAmount() > 131_072
+            ) {
               pendingTx.push(payload);
             } else if (!rtcBridge.sendControlMessage(payload)) {
               pendingTx.push(payload);
@@ -845,7 +854,7 @@ export function App() {
             });
             setRtcConnectionState(bridge.pc.connectionState);
             void bridge
-              .createAndSendOffer()
+              .createAndSendOffer({ dataChannelOnly: true })
               .then(() => bridge.startPolling())
               .catch((err) => {
                 setErrorNotice(
@@ -1005,7 +1014,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.6
+                v0.7.7
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1367,7 +1376,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.6",
+              appVersion: "v0.7.7",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,
