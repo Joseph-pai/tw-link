@@ -474,8 +474,25 @@ export function NetworkDiagnosticsPage({
               {rtcDiagnostics.localCandidates.srflx} / relay:
               {rtcDiagnostics.localCandidates.relay}) · 遠端候選:
               {rtcDiagnostics.remoteCandidates} · gathering:
-              {rtcDiagnostics.iceGatheringState} · ice:
+              {rtcDiagnostics.iceGatheringState} · conn:
+              {rtcDiagnostics.connectionState} · ice:
               {rtcDiagnostics.iceConnectionState}
+            </div>
+          )}
+
+          {rtcDiagnostics?.iceConnectionState === "connected" && !dataChannelOpen && (
+            <div
+              style={{
+                fontSize: 12,
+                background: "#fff8c5",
+                border: "1px solid #d4a72c",
+                borderRadius: 6,
+                padding: "8px 10px",
+                color: "#6e5100",
+              }}
+            >
+              偵測到 ICE 已連上（ice:connected），但 DataChannel 尚未開啟（conn:{rtcDiagnostics.connectionState}）。
+              請確認台北端也是最新版本，並重新點擊「連線 · 台北出口代理 (WebRTC)」。
             </div>
           )}
 

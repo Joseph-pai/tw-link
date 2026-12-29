@@ -634,7 +634,11 @@ export function App() {
             )
           );
           rtcBridge?.close();
+          stopLocalProxySafe();
           setRemoteStream(null);
+          setDataChannelState(null);
+          setRtcConnectionState(null);
+          setRtcDiagnostics(null);
           const signaling = new PollingSignalingClient({
             baseUrl: serverUrl,
             getToken: () => accessToken,
@@ -693,6 +697,9 @@ export function App() {
               return;
             }
             rtcBridge?.close();
+            stopLocalProxySafe();
+            setRemoteStream(null);
+            setRtcDiagnostics(null);
             setDataChannelState("connecting");
             const signaling = new PollingSignalingClient({
               baseUrl: serverUrl,
@@ -728,7 +735,7 @@ export function App() {
             bridge.startPolling();
             setRtcConnectionState(bridge.pc.connectionState);
             void bridge
-              .createAndSendOffer({ dataChannelOnly: true })
+              .createAndSendOffer()
               .catch((err) => {
                 setErrorNotice(
                   err instanceof Error
@@ -885,7 +892,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.1
+                v0.7.2
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>

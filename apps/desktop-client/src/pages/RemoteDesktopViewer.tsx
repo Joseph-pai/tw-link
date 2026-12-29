@@ -48,18 +48,23 @@ export function RemoteDesktopViewer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomMode, setZoomMode] = useState<ZoomMode>("FIT");
   const [hideLocalCursor, setHideLocalCursor] = useState(false);
+  const [hasVideoFrame, setHasVideoFrame] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastMoveSentRef = useRef<number>(0);
   const preset = VIDEO_PRESETS[snapshot.preset];
 
-  // Auto-open the pop-out viewer when a remote stream connects for maximum screen area.
   useEffect(() => {
-    if (remoteStream) {
+    setHasVideoFrame(false);
+  }, [remoteStream]);
+
+  // Only auto-open the pop-out viewer once a real video frame has arrived.
+  useEffect(() => {
+    if (hasVideoFrame && remoteStream) {
       setIsPoppedOut(true);
     }
-  }, [remoteStream]);
+  }, [hasVideoFrame, remoteStream]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -247,7 +252,7 @@ export function RemoteDesktopViewer({
             {isFullscreen ? "退出全螢幕" : "全螢幕"}
           </button>
 
-          {remoteStream && (
+          {remoteStream && hasVideoFrame && (
             <button
               type="button"
               className="tw-btn"
@@ -257,15 +262,22 @@ export function RemoteDesktopViewer({
             </button>
           )}
 
-          {canReconnect && onReconnect && !remoteStream && (
-            <button
-              type="button"
-              className="tw-btn tw-btn-primary"
-              onClick={onReconnect}
-            >
-              重新連線桌面
-            </button>
-          )}
+          {canReconnect &&
+            onReconnect &&
+            (!hasVideoFrame ||
+              peerConnectionState === "failed" ||
+              peerConnectionState === "disconnected") && (
+              <button
+                type="button"
+                className="tw-btn tw-btn-primary"
+                onClick={() => {
+                  setIsPoppedOut(false);
+                  onReconnect();
+                }}
+              >
+                重新連線桌面
+              </button>
+            )}
 
           <button
             type="button"
@@ -403,18 +415,63 @@ export function RemoteDesktopViewer({
               </div>
             </div>
           ) : remoteStream ? (
-            <video
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
+            <div
               style={{
+                position: "relative",
                 width: "100%",
                 height: "100%",
-                objectFit: "contain",
-                display: "block",
+                display: "grid",
+                placeItems: "center",
               }}
-            />
+            >
+              <video
+                ref={videoRef}
+                autoPlay
+                muted
+                playsInline
+                onLoadedData={(e) => {
+                  if (e.currentTarget.videoWidth > 0) {
+                    setHasVideoFrame(true);
+                  }
+                }}
+                onPlaying={(e) => {
+                  if (e.currentTarget.videoWidth > 0) {
+                    setHasVideoFrame(true);
+                  }
+                }}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+              {!hasVideoFrame && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "grid",
+                    placeItems: "center",
+                    textAlign: "center",
+                    padding: 20,
+                    pointerEvents: "none",
+                    background: "rgba(13, 17, 23, 0.82)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                      已收到視訊軌道，等待台北端畫面進入（conn:{" "}
+                      {peerConnectionState ?? "new"} · ice:{" "}
+                      {rtcDiagnostics?.iceConnectionState ?? "new"}）
+                    </div>
+                    <div style={{ fontSize: 12, color: "#8b949e" }}>
+                      若停留超過 10 秒，請點右上角「重新連線桌面」並確認台北端已允許共用螢幕。
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <div style={{ textAlign: "center", padding: 16 }}>
               <div>
@@ -462,7 +519,8 @@ export function RemoteDesktopViewer({
             · 本機候選(host:{rtcDiagnostics.localCandidates.host} / srflx:
             {rtcDiagnostics.localCandidates.srflx} / relay:
             {rtcDiagnostics.localCandidates.relay}) · 遠端候選:
-            {rtcDiagnostics.remoteCandidates} · ice:
+            {rtcDiagnostics.remoteCandidates} · conn:
+            {rtcDiagnostics.connectionState} · ice:
             {rtcDiagnostics.iceConnectionState}
           </div>
         )}

@@ -8,6 +8,7 @@ export interface IceServerEntry {
 
 export interface WebRtcDiagnostics {
   signalingState: string;
+  connectionState: string;
   iceGatheringState: string;
   iceConnectionState: string;
   offerSent: boolean;
@@ -20,6 +21,7 @@ export interface WebRtcDiagnostics {
 export function createEmptyWebRtcDiagnostics(): WebRtcDiagnostics {
   return {
     signalingState: "stable",
+    connectionState: "new",
     iceGatheringState: "new",
     iceConnectionState: "new",
     offerSent: false,
@@ -28,6 +30,12 @@ export function createEmptyWebRtcDiagnostics(): WebRtcDiagnostics {
     localCandidates: { host: 0, srflx: 0, relay: 0 },
     remoteCandidates: 0,
   };
+}
+
+export function offerHasVideo(sdpPayload: unknown): boolean {
+  if (!sdpPayload || typeof sdpPayload !== "object") return false;
+  const sdp = (sdpPayload as { sdp?: unknown }).sdp;
+  return typeof sdp === "string" && sdp.includes("m=video");
 }
 
 export interface WebRtcBridgeOptions {
@@ -106,6 +114,7 @@ export class WebRtcPollingBridge {
     this.diag = {
       ...this.diag,
       signalingState: this.pc.signalingState,
+      connectionState: this.pc.connectionState,
       iceGatheringState: this.pc.iceGatheringState,
       iceConnectionState: this.pc.iceConnectionState,
       localCandidates: { ...this.diag.localCandidates },
@@ -153,7 +162,7 @@ export class WebRtcPollingBridge {
     };
 
     pc.ontrack = (event) => {
-      if (!this.options.onRemoteStream) return;
+      if (this.closed || this.pc !== pc || !this.options.onRemoteStream) return;
       // WKWebView/Safari may omit event.streams[0]; build a MediaStream fallback from track.
       if (event.streams && event.streams[0]) {
         this.options.onRemoteStream(event.streams[0]);
@@ -168,6 +177,7 @@ export class WebRtcPollingBridge {
 
     pc.onconnectionstatechange = () => {
       if (this.closed || this.pc !== pc) return;
+      this.emitDiagnostics();
       this.options.onConnectionState?.(pc.connectionState);
     };
 
@@ -179,14 +189,14 @@ export class WebRtcPollingBridge {
     return pc;
   }
 
-  private resetPeerConnectionForNewOffer() {
+  private resetPeerConnectionForNewOffer(includeVideo = true) {
     this.pendingCandidates = [];
     this.remoteStreamFallback = null;
     this.dataChannel?.close();
     this.dataChannel = null;
     this.pc.close();
     this.pc = this.createPeerConnection();
-    if (this.localStream) {
+    if (includeVideo && this.localStream) {
       for (const track of this.localStream.getTracks()) {
         this.pc.addTrack(track, this.localStream);
       }
@@ -288,14 +298,16 @@ export class WebRtcPollingBridge {
     if (this.closed || !isWebRtcSignalEvent(eventType)) return;
 
     if (eventType === "SIGNAL_OFFER" && payload.sdp) {
+      const includeVideo = offerHasVideo(payload.sdp);
       // Allow seamless reconnect when the controller sends a fresh offer to a busy/failed host PC.
       if (
         this.pc.signalingState !== "stable" ||
         this.pc.remoteDescription !== null ||
         this.pc.connectionState === "failed" ||
-        this.pc.connectionState === "disconnected"
+        this.pc.connectionState === "disconnected" ||
+        (!includeVideo && this.pc.getSenders().some((s) => s.track?.kind === "video"))
       ) {
-        this.resetPeerConnectionForNewOffer();
+        this.resetPeerConnectionForNewOffer(includeVideo);
       }
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)

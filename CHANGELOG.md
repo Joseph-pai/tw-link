@@ -2,6 +2,16 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.2] - 2026-12-29
+
+### Fixed
+- **Remote desktop black-screen pop-out & hidden reconnect button**: `RemoteDesktopViewer.tsx` now waits for an actual video frame (`onLoadedData`/`onPlaying` with `videoWidth > 0`) before auto-popping out, keeps the reconnect button visible while connecting/stalled, and shows live connection diagnostics (`conn` & `ice`) on a clear waiting overlay instead of pure black.
+- **WebRTC `GATEWAY` / `DESKTOP` session isolation & SDP mismatch fix**:
+  - `webrtc-session.ts` guards `pc.ontrack` against closed/replaced peer connections, tracks both `connectionState` and `iceConnectionState` in diagnostics, and only re-adds host `localStream` video tracks when the incoming offer SDP contains `m=video` (`offerHasVideo`).
+  - `App.tsx` resets stale state across mode switches and reverts `GATEWAY` offers to the proven standard negotiation used in `v0.5.1`.
+  - `NetworkDiagnosticsPage.tsx` displays both `conn` and `ice` states and shows a clear warning when `ice:connected` while `DataChannel` is still closed.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.2`.
+
 ## [v0.7.1] - 2026-12-29
 
 ### Fixed
