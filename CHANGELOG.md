@@ -2,6 +2,17 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.0] - 2026-12-29
+
+### Added
+- **Plan A: Real local HTTP/HTTPS CONNECT proxy (`127.0.0.1:10808`) over WebRTC DataChannel (no VPS required)**:
+  - Added pure-Rust zero-dependency `proxy_tunnel.rs` (`ProxyManager`) with `CONNECT` (HTTPS) and plain `http://` proxying, SSRF protection blocking loopback/private LAN hosts, and race-free buffering of early `tcp_data` packets before host TCP connect completes.
+  - Added bounded mutex-backed IPC queues (`drain_proxy_tx` / `drain_host_tx`) in `main.rs` and zero-dependency invoke wrappers in `tauri-bridge.ts`.
+  - Updated `egress-proxy.ts` with `ProxyTunnelPacket` types and `isProxyTunnelPacket` guard plus unit tests (49/49 passing).
+  - Updated `NetworkDiagnosticsPage.tsx` with clear **方案 A（WebRTC DataChannel 本機代理，免 VPS）** vs **方案 B（WireGuard VPN 全系統，需 VPS / Tailscale）** selector, configurable port (default `10808`), start/stop button, macOS system proxy & `curl` verification guide.
+  - Auto-stops the local proxy when DataChannel closes, disconnects, or unbinds (Kill Switch safety).
+- **Version bump**: Updated workspace version and UI badge to `v0.7.0`.
+
 ## [v0.6.0] - 2026-12-28
 
 ### Added & Fixed

@@ -16,6 +16,33 @@ export interface ProxyHttpResponse {
   elapsedMs: number;
 }
 
+export type ProxyTunnelPacketType =
+  | "tcp_open"
+  | "tcp_opened"
+  | "tcp_data"
+  | "tcp_close";
+
+export interface ProxyTunnelPacket {
+  type: ProxyTunnelPacketType;
+  id: string;
+  host?: string;
+  port?: number;
+  data_b64?: string;
+  error?: string;
+}
+
+export function isProxyTunnelPacket(value: unknown): value is ProxyTunnelPacket {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== "string" || !v.id) return false;
+  return (
+    v.type === "tcp_open" ||
+    v.type === "tcp_opened" ||
+    v.type === "tcp_data" ||
+    v.type === "tcp_close"
+  );
+}
+
 const PRIVATE_HOST_PATTERNS = [
   /^localhost$/i,
   /^127\./,

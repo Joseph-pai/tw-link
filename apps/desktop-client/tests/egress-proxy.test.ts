@@ -5,6 +5,7 @@ import {
   formatDeviceDateTime,
   isProxyHttpRequest,
   isProxyHttpResponse,
+  isProxyTunnelPacket,
   validateEgressTestUrl,
 } from "../src/services/egress-proxy.ts";
 
@@ -53,6 +54,26 @@ describe("WebRTC DataChannel egress proxy helpers", () => {
     );
     assert.equal(extractExitIpFromResponse("192.0.2.5\n"), "192.0.2.5");
     assert.equal(extractExitIpFromResponse("<html>hello</html>"), null);
+  });
+
+  it("validates proxy tunnel TCP packet shapes", () => {
+    assert.equal(
+      isProxyTunnelPacket({
+        type: "tcp_open",
+        id: "st-1",
+        host: "api.ipify.org",
+        port: 443,
+      }),
+      true
+    );
+    assert.equal(isProxyTunnelPacket({ type: "tcp_opened", id: "st-1" }), true);
+    assert.equal(
+      isProxyTunnelPacket({ type: "tcp_data", id: "st-1", data_b64: "AQID" }),
+      true
+    );
+    assert.equal(isProxyTunnelPacket({ type: "tcp_close", id: "st-1" }), true);
+    assert.equal(isProxyTunnelPacket({ type: "tcp_open", id: "" }), false);
+    assert.equal(isProxyTunnelPacket({ type: "pointer_move", id: "st-1" }), false);
   });
 
   it("formats ISO timestamp into readable date-time string", () => {

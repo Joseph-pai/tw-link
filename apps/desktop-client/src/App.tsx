@@ -16,6 +16,7 @@ import {
   extractExitIpFromResponse,
   isProxyHttpRequest,
   isProxyHttpResponse,
+  isProxyTunnelPacket,
 } from "./services/egress-proxy";
 import type { EgressMode, ProxyHttpResponse } from "./services/egress-proxy";
 import {
@@ -30,8 +31,18 @@ import {
 import type { DesktopSessionSnapshot } from "./services/webrtc-protocol";
 import { PollingSignalingClient } from "./services/polling-signaling";
 import {
+  invokeDrainHostTx,
+  invokeDrainProxyTx,
   invokeFetchEgressUrl,
+  invokeHostTcpClose,
+  invokeHostTcpOpen,
+  invokeHostTcpWrite,
+  invokeProxyCloseStream,
+  invokeProxyPushData,
+  invokeProxyStreamOpened,
   invokeRemoteInputInjection,
+  invokeStartLocalProxy,
+  invokeStopLocalProxy,
 } from "./services/tauri-bridge";
 import {
   DEFAULT_STUN_ICE_SERVERS,
@@ -131,6 +142,8 @@ export function App() {
   const [proxyLastResponse, setProxyLastResponse] =
     useState<ProxyHttpResponse | null>(null);
   const [proxyBusy, setProxyBusy] = useState(false);
+  const [localProxyPort, setLocalProxyPort] = useState(10808);
+  const [localProxyRunning, setLocalProxyRunning] = useState(false);
   // Default to "all" so direct P2P and TURN relay race together (matches working Remote Desktop).
   const [forceRelayMode, setForceRelayMode] = useState(false);
   const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
@@ -390,6 +403,34 @@ export function App() {
       return;
     }
 
+    // Bidirectional TCP proxy tunnel over WebRTC DataChannel (Plan A).
+    if (isProxyTunnelPacket(parsed)) {
+      if (state.localDevice?.role === "HOST") {
+        if (parsed.type === "tcp_open" && parsed.host && parsed.port) {
+          void invokeHostTcpOpen(parsed.id, parsed.host, parsed.port).catch(() => {
+            bridgeRef.sendControlMessage({
+              type: "tcp_close",
+              id: parsed.id,
+              error: "host_tcp_open_failed",
+            });
+          });
+        } else if (parsed.type === "tcp_data" && parsed.data_b64) {
+          void invokeHostTcpWrite(parsed.id, parsed.data_b64).catch(() => {});
+        } else if (parsed.type === "tcp_close") {
+          void invokeHostTcpClose(parsed.id).catch(() => {});
+        }
+      } else {
+        if (parsed.type === "tcp_opened") {
+          void invokeProxyStreamOpened(parsed.id).catch(() => {});
+        } else if (parsed.type === "tcp_data" && parsed.data_b64) {
+          void invokeProxyPushData(parsed.id, parsed.data_b64).catch(() => {});
+        } else if (parsed.type === "tcp_close") {
+          void invokeProxyCloseStream(parsed.id).catch(() => {});
+        }
+      }
+      return;
+    }
+
     // Host side: inject remote desktop mouse/keyboard input.
     void invokeRemoteInputInjection(raw).catch(() => {
       // Silently ignore rejected capabilities or non-Tauri runtime.
@@ -411,7 +452,78 @@ export function App() {
     }
   };
 
+  const stopLocalProxySafe = () => {
+    setLocalProxyRunning(false);
+    void invokeStopLocalProxy().catch(() => {});
+  };
+
+  const handleToggleLocalProxy = async () => {
+    setErrorNotice(null);
+    if (localProxyRunning) {
+      stopLocalProxySafe();
+      setStatusNotice("已停止本機 HTTP/HTTPS 代理");
+      return;
+    }
+    try {
+      const boundPort = await invokeStartLocalProxy(localProxyPort);
+      if (boundPort === null) {
+        setErrorNotice("目前環境不支援本機代理（請在打包後的桌面 App 中執行）");
+        return;
+      }
+      setLocalProxyPort(boundPort);
+      setLocalProxyRunning(true);
+      setStatusNotice(
+        `已啟動本機台灣出口代理：http://127.0.0.1:${boundPort}（瀏覽器/系統設定代理後即可經由台北上網）`
+      );
+    } catch (err) {
+      setLocalProxyRunning(false);
+      setErrorNotice(
+        err instanceof Error ? err.message : "啟動本機代理失敗"
+      );
+    }
+  };
+
+  // Drain outgoing Rust proxy tunnel queues and forward over WebRTC DataChannel.
+  useEffect(() => {
+    if (!rtcBridge || !state.localDevice) return;
+    const isHost = state.localDevice.role === "HOST";
+    let stopped = false;
+    let inFlight = false;
+
+    const timer = window.setInterval(() => {
+      if (stopped || inFlight || !rtcBridge.isDataChannelOpen()) return;
+      inFlight = true;
+      const drain = isHost ? invokeDrainHostTx() : invokeDrainProxyTx();
+      void drain
+        .then((messages) => {
+          for (const msg of messages) {
+            rtcBridge.sendControlMessage(
+              msg as unknown as Record<string, unknown>
+            );
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
+    }, 15);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [rtcBridge, state.localDevice?.role]);
+
+  // Automatically stop local proxy when DataChannel closes (Kill Switch safety).
+  useEffect(() => {
+    if (localProxyRunning && dataChannelState !== "open") {
+      stopLocalProxySafe();
+      setStatusNotice("DataChannel 已中斷，本機代理已自動停止以防止流量誤送");
+    }
+  }, [localProxyRunning, dataChannelState]);
+
   const stopAllRtcAndShare = () => {
+    stopLocalProxySafe();
     rtcBridge?.close();
     setRtcBridge(null);
     setRemoteStream(null);
@@ -773,7 +885,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.6.0
+                v0.7.0
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -941,6 +1053,7 @@ export function App() {
                   void api
                     .unbindPairing(state.currentPairing.id, state.localDevice.deviceId)
                     .then(() => {
+                      stopLocalProxySafe();
                       setState((prev) => applyManualUnbind(prev));
                       setDesktopSnapshot(createIdleDesktopViewer());
                       setStatusNotice("已手動解綁並釋放 1:1 鎖定");
@@ -1113,6 +1226,10 @@ export function App() {
               onToggleForceRelay={() => setForceRelayMode((prev) => !prev)}
               onConnectWebRtcProxy={() => startControllerSession("GATEWAY")}
               onSendProxyTest={handleSendProxyTest}
+              localProxyPort={localProxyPort}
+              localProxyRunning={localProxyRunning}
+              onLocalProxyPortChange={setLocalProxyPort}
+              onToggleLocalProxy={() => void handleToggleLocalProxy()}
               transportPath={dataChannelState === "open" ? "RELAY" : null}
               exitIp={detectedExitIp}
               dnsLeakStatus="PENDING"

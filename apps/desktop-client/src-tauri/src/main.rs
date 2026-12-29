@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod proxy_tunnel;
+
+use proxy_tunnel::{ProxyManager, ProxyTunnelMessage};
 use serde_json::Value;
 
 #[tauri::command]
@@ -205,7 +208,10 @@ fn inject_remote_input(event_json: String) -> Result<bool, String> {
 
 #[cfg(windows)]
 mod windows_input {
-    use serde_json::Value;
+    mod proxy_tunnel;
+
+use proxy_tunnel::{ProxyManager, ProxyTunnelMessage};
+use serde_json::Value;
 
     const SM_CXSCREEN: i32 = 0;
     const SM_CYSCREEN: i32 = 1;
@@ -342,15 +348,89 @@ mod windows_input {
     }
 }
 
+#[tauri::command]
+fn start_local_proxy(state: tauri::State<'_, ProxyManager>, port: u16) -> Result<u16, String> {
+    state.start_local_proxy(port)
+}
+
+#[tauri::command]
+fn stop_local_proxy(state: tauri::State<'_, ProxyManager>) {
+    state.stop_local_proxy();
+}
+
+#[tauri::command]
+fn drain_proxy_tx(state: tauri::State<'_, ProxyManager>) -> Vec<ProxyTunnelMessage> {
+    state.drain_proxy_tx()
+}
+
+#[tauri::command]
+fn drain_host_tx(state: tauri::State<'_, ProxyManager>) -> Vec<ProxyTunnelMessage> {
+    state.drain_host_tx()
+}
+
+#[tauri::command]
+fn proxy_stream_opened(state: tauri::State<'_, ProxyManager>, id: String) -> Result<(), String> {
+    state.client_stream_opened(&id)
+}
+
+#[tauri::command]
+fn proxy_push_data(
+    state: tauri::State<'_, ProxyManager>,
+    id: String,
+    data_b64: String,
+) -> Result<(), String> {
+    state.client_push_data(&id, &data_b64)
+}
+
+#[tauri::command]
+fn proxy_close_stream(state: tauri::State<'_, ProxyManager>, id: String) {
+    state.client_close_stream(&id);
+}
+
+#[tauri::command]
+fn host_tcp_open(
+    state: tauri::State<'_, ProxyManager>,
+    id: String,
+    host: String,
+    port: u16,
+) -> Result<(), String> {
+    state.host_tcp_open(id, host, port)
+}
+
+#[tauri::command]
+fn host_tcp_write(
+    state: tauri::State<'_, ProxyManager>,
+    id: String,
+    data_b64: String,
+) -> Result<(), String> {
+    state.host_tcp_write(&id, &data_b64)
+}
+
+#[tauri::command]
+fn host_tcp_close(state: tauri::State<'_, ProxyManager>, id: String) {
+    state.host_tcp_close(&id);
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(ProxyManager::default())
         .invoke_handler(tauri::generate_handler![
             get_platform_info,
             get_app_version,
             get_gateway_environment,
             preview_gateway_template,
             fetch_egress_url,
-            inject_remote_input
+            inject_remote_input,
+            start_local_proxy,
+            stop_local_proxy,
+            drain_proxy_tx,
+            drain_host_tx,
+            proxy_stream_opened,
+            proxy_push_data,
+            proxy_close_stream,
+            host_tcp_open,
+            host_tcp_write,
+            host_tcp_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running TaiwanLink desktop application");

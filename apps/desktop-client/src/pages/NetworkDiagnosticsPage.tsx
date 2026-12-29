@@ -39,6 +39,10 @@ interface NetworkDiagnosticsPageProps {
   onToggleForceRelay?: () => void;
   onConnectWebRtcProxy?: () => void;
   onSendProxyTest?: (url: string) => void;
+  localProxyPort?: number;
+  localProxyRunning?: boolean;
+  onLocalProxyPortChange?: (port: number) => void;
+  onToggleLocalProxy?: () => void;
   transportPath: "P2P" | "RELAY" | null;
   exitIp: string | null;
   dnsLeakStatus: "PENDING" | "PASS" | "LEAK_DETECTED";
@@ -65,6 +69,10 @@ export function NetworkDiagnosticsPage({
   onToggleForceRelay,
   onConnectWebRtcProxy,
   onSendProxyTest,
+  localProxyPort = 10808,
+  localProxyRunning = false,
+  onLocalProxyPortChange,
+  onToggleLocalProxy,
   transportPath,
   exitIp,
   dnsLeakStatus,
@@ -215,14 +223,14 @@ export function NetworkDiagnosticsPage({
             className={`tw-tab ${egressMode === "WEBRTC_PROXY" ? "active" : ""}`}
             onClick={() => onEgressModeChange?.("WEBRTC_PROXY")}
           >
-            WebRTC DataChannel 內建代理（免 VPS · 可直接實測）
+            方案 A：WebRTC DataChannel 本機代理（免 VPS）
           </button>
           <button
             type="button"
             className={`tw-tab ${egressMode === "WIREGUARD_VPS" ? "active" : ""}`}
             onClick={() => onEgressModeChange?.("WIREGUARD_VPS")}
           >
-            WireGuard VPN（需自備 VPS 中繼）
+            方案 B：WireGuard VPN 全系統（需 VPS / Tailscale）
           </button>
         </div>
       </div>
@@ -305,6 +313,95 @@ export function NetworkDiagnosticsPage({
             <div>
               透過台北出口 IP：
               <strong>{proxyExitIp ?? "尚未測試"}</strong>
+            </div>
+          </div>
+
+          <div
+            style={{
+              border: "1px solid #d0d7de",
+              borderRadius: 6,
+              padding: 12,
+              background: localProxyRunning ? "#dafbe1" : "#f6f8fa",
+              display: "grid",
+              gap: 8,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ fontSize: 13 }}>
+                <strong>本機 HTTP/HTTPS 代理（瀏覽器／程式直接上網）</strong>{" "}
+                <span
+                  className={
+                    localProxyRunning
+                      ? "tw-badge tw-badge-ok"
+                      : "tw-badge tw-badge-warn"
+                  }
+                >
+                  {localProxyRunning
+                    ? `執行中 127.0.0.1:${localProxyPort}`
+                    : "未啟動"}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <label style={{ fontSize: 12 }}>
+                  Port：
+                  <input
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    disabled={localProxyRunning}
+                    value={localProxyPort}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val)) {
+                        onLocalProxyPortChange?.(Math.floor(val));
+                      }
+                    }}
+                    style={{
+                      width: 78,
+                      marginLeft: 4,
+                      padding: "4px 6px",
+                      borderRadius: 6,
+                      border: "1px solid #d0d7de",
+                    }}
+                  />
+                </label>
+                {onToggleLocalProxy && (
+                  <button
+                    type="button"
+                    className={
+                      localProxyRunning ? "tw-btn" : "tw-btn tw-btn-primary"
+                    }
+                    disabled={!localProxyRunning && !dataChannelOpen}
+                    onClick={onToggleLocalProxy}
+                  >
+                    {localProxyRunning
+                      ? "停止本機代理"
+                      : `啟動本機代理 (127.0.0.1:${localProxyPort})`}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: "#24292f", lineHeight: 1.5 }}>
+              <div>
+                • <strong>macOS 系統代理</strong>：系統設定 → 網路 → 詳細資料 → 代理 → 勾選「網頁代理 (HTTP)」與「安全網頁代理 (HTTPS)」，位址填 <code>127.0.0.1</code>、連接埠填 <code>{localProxyPort}</code>。
+              </div>
+              <div>
+                • <strong>終端機驗證</strong>：
+                <code>
+                  curl -x http://127.0.0.1:{localProxyPort} https://api.ipify.org
+                </code>
+              </div>
+              <div>
+                • <strong>安全保護</strong>：DataChannel 斷線或解綁時會自動關閉本機代理；受控端封鎖 localhost / 私網 IP。
+              </div>
             </div>
           </div>
 

@@ -64,3 +64,82 @@ export async function invokeFetchEgressUrl(url: string): Promise<string | null> 
   if (!invoke) return null;
   return invoke<string>("fetch_egress_url", { url });
 }
+
+export interface ProxyTunnelIpcMessage {
+  type: "tcp_open" | "tcp_opened" | "tcp_data" | "tcp_close";
+  id: string;
+  host?: string;
+  port?: number;
+  data_b64?: string;
+  error?: string;
+}
+
+export async function invokeStartLocalProxy(port: number): Promise<number | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  return invoke<number>("start_local_proxy", { port });
+}
+
+export async function invokeStopLocalProxy(): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("stop_local_proxy");
+}
+
+export async function invokeDrainProxyTx(): Promise<ProxyTunnelIpcMessage[]> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return [];
+  return invoke<ProxyTunnelIpcMessage[]>("drain_proxy_tx");
+}
+
+export async function invokeDrainHostTx(): Promise<ProxyTunnelIpcMessage[]> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return [];
+  return invoke<ProxyTunnelIpcMessage[]>("drain_host_tx");
+}
+
+export async function invokeProxyStreamOpened(id: string): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("proxy_stream_opened", { id });
+}
+
+export async function invokeProxyPushData(
+  id: string,
+  dataB64: string
+): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("proxy_push_data", { id, dataB64 });
+}
+
+export async function invokeProxyCloseStream(id: string): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("proxy_close_stream", { id });
+}
+
+export async function invokeHostTcpOpen(
+  id: string,
+  host: string,
+  port: number
+): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("host_tcp_open", { id, host, port });
+}
+
+export async function invokeHostTcpWrite(
+  id: string,
+  dataB64: string
+): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("host_tcp_write", { id, dataB64 });
+}
+
+export async function invokeHostTcpClose(id: string): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  await invoke("host_tcp_close", { id });
+}
