@@ -49,10 +49,11 @@
 - [x] **T-20f 彈窗放大／全螢幕／擴展螢幕與游標偏移修正（v0.6.0）**：連線後自動彈窗放大、支援縮放（自動／100%／125%／150%）、全螢幕與「擴展螢幕顯示」；修正 `object-fit: contain` 黑邊造成的游標垂直偏移，並新增「隱藏本機游標」選項
 - [x] **T-20g 方案 A 本機 HTTP/HTTPS 代理（v0.7.0 / v0.7.1）**：新增零依賴 Rust `proxy_tunnel.rs`（預設 `127.0.0.1:10808`），透過 WebRTC DataChannel 轉發瀏覽器／系統 HTTP/HTTPS 流量經由台北上網（免 VPS），並保留方案 B（WireGuard VPN）選項；斷線／解綁自動停止本機代理，受控端阻擋 localhost／私網 IP；修復 Windows `E0583` 編譯錯誤
 - [x] **T-20h 修復遠端桌面黑畫面彈窗與 WebRTC 協商衝突（v0.7.2）**：`RemoteDesktopViewer` 僅在收到真實畫面幀後自動彈窗並保留重連按鈕；`webrtc-session.ts` 補齊 `ontrack` 防護、區分 `conn`/`ice` 診斷、依 `offerHasVideo` 決定是否附掛視訊軌；`GATEWAY` 改回 `v0.5.1` 標準協商
+- [x] **T-20i 根治信令時鐘偏差／輪詢競態、新增可下載連線 Log 與更換新圖標（v0.7.3）**：以 HTTP `Date` 標頭對齊伺服器時間避免過濾有效信令、加入 `inFlightPoll` 序列輪詢與 `processedSignalIds` 去重、信令送出重試與錯誤顯示、新增雙端可下載 `ConnectionLogPanel`（`.txt` / 複製 / 即時檢視）；以 `icon/twlink.jpeg` 轉檔更新 App 圖標
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.2` 遠端桌面、本機代理（`127.0.0.1:10808`）、游標重疊精度與彈窗／擴展螢幕
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.3`（若仍卡住請直接下載雙端連線 Log `.txt` 以便精準定位）
 
 ## 待辦項目（BACKLOG）
 

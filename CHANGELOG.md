@@ -2,6 +2,19 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.3] - 2026-12-29
+
+### Added & Fixed
+- **Downloadable Connection Diagnostic Log (`ConnectionLogPanel.tsx` + `connection-logger.ts`)**:
+  - Records chronological redacted events across `SYSTEM`, `AUTH`, `HEARTBEAT`, `SIGNAL`, `WEBRTC`, `DATACHANNEL`, `PROXY`, `HOST`, and `VIEWER` stages.
+  - One-click **「下載連線 Log (.txt)」**, **「複製 Log」**, **「檢視 Log」**, and **「清除」** available on every tab for both Shanghai and Taipei.
+- **Root-cause fixes for stuck `offer=已送 · answer=否 · 遠端候選:0`**:
+  - **Clock-skew proof freshness check**: `PollingSignalingClient` now tracks server UTC offset from HTTP `Date` headers (`getServerNowMs()`), eliminating silent drops of valid offers/answers/ICE caused by local Windows/Mac clock drift. Widened freshness window from `30s` to `120s`.
+  - **Serialized polling & deduplication**: Added `inFlightPoll` guard and `processedSignalIds` set so overlapping 2s polls cannot process the same offer twice or throw `InvalidStateError`.
+  - **No more silent errors**: Added 12s fetch timeout, automatic retry for `SIGNAL_OFFER`/`SIGNAL_ANSWER`, full error logging, and `onSignalError` UI surface banner.
+- **Custom App Icon**: Converted `icon/twlink.jpeg` (1024×1024) to `icon/twlink.png` and `apps/desktop-client/src/assets/twlink.png` so both in-app branding and Tauri DMG/EXE icons use the new icon.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.3`.
+
 ## [v0.7.2] - 2026-12-29
 
 ### Fixed

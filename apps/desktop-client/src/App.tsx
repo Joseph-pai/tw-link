@@ -3,6 +3,7 @@ import appIcon from "./assets/twlink.png";
 import { MESSAGES } from "./i18n/messages";
 import type { Locale } from "./i18n/messages";
 import { ControllerHome } from "./pages/ControllerHome";
+import { ConnectionLogPanel } from "./pages/ConnectionLogPanel";
 import { HostHome } from "./pages/HostHome";
 import { NetworkDiagnosticsPage } from "./pages/NetworkDiagnosticsPage";
 import { OnboardingGuide } from "./pages/OnboardingGuide";
@@ -11,6 +12,7 @@ import { ServerConfigBar } from "./pages/ServerConfigBar";
 import { SetupDependenciesPanel } from "./pages/SetupDependenciesPanel";
 import { SetupWizard } from "./pages/SetupWizard";
 import type { AuthMode } from "./pages/SetupWizard";
+import { connLogger } from "./services/connection-logger";
 import { ControlPlaneApiClient } from "./services/api-client";
 import {
   extractExitIpFromResponse,
@@ -543,11 +545,16 @@ export function App() {
       return;
     }
     setErrorNotice(null);
+    connLogger.info("HOST", "開始要求螢幕分享權限 (getDisplayMedia)");
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30, max: 30 } },
         audio: false,
       });
+      connLogger.info(
+        "HOST",
+        `已取得螢幕分享串流 (tracks=${stream.getTracks().length})`
+      );
       stopAllRtcAndShare();
       setLocalShareStream(stream);
 
@@ -556,7 +563,10 @@ export function App() {
           state.currentPairing.id
         )}&device_id=${encodeURIComponent(state.localDevice.deviceId)}`,
         { headers: { authorization: `Bearer ${accessToken}` } }
-      ).catch(() => null);
+      ).catch((err) => {
+        connLogger.warn("HOST", "取得 ICE/TURN 設定失敗，改用預設 STUN", err);
+        return null;
+      });
       let iceServers = DEFAULT_STUN_ICE_SERVERS;
       if (iceRes && iceRes.ok) {
         const iceData = (await iceRes.json()) as {
@@ -580,6 +590,8 @@ export function App() {
         iceServers,
         onConnectionState: (connState) => setRtcConnectionState(connState),
         onDataChannelState: (dcState) => setDataChannelState(dcState),
+        onDiagnostics: (diag) => setRtcDiagnostics(diag),
+        onSignalError: (msg) => setErrorNotice(`信令／WebRTC 錯誤：${msg}`),
         onDataChannelMessage: (raw) => {
           handleIncomingDataChannelMessage(raw, bridge);
         },
@@ -591,6 +603,7 @@ export function App() {
       setStatusNotice("正在分享台北桌面（WebRTC P2P 等待上海端連線...）");
 
       stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        connLogger.warn("HOST", "使用者已停止螢幕共用");
         stopAllRtcAndShare();
         void stopRemoteSessions("DESKTOP");
         autoStartedDesktopSessionRef.current = null;
@@ -602,6 +615,7 @@ export function App() {
         setStatusNotice("已停止分享台北桌面");
       });
     } catch (err) {
+      connLogger.error("HOST", "啟動螢幕分享失敗或使用者取消", err);
       // Allow retrying auto-start if the user dismissed the screen picker.
       autoStartedDesktopSessionRef.current = null;
       setErrorNotice(
@@ -617,9 +631,11 @@ export function App() {
     if (state.currentPairing.status !== "ACTIVE") return;
 
     setErrorNotice(null);
+    connLogger.info("SYSTEM", `主控端發起連線: mode=${mode}, egressMode=${egressMode}, forceRelay=${forceRelayMode}`);
     void api
       .createSession(state.currentPairing.id, state.localDevice.deviceId, mode)
       .then((res) => {
+        connLogger.info("SYSTEM", `已建立 session: id=${res.session.id}, mode=${mode}`);
         setState((prev) => ({
           ...prev,
           connectionState: "CONNECTING",
@@ -671,6 +687,9 @@ export function App() {
             },
             onDiagnostics: (diag) => {
               setRtcDiagnostics(diag);
+            },
+            onSignalError: (msg) => {
+              setErrorNotice(`信令／WebRTC 錯誤：${msg}`);
             },
             onDataChannelMessage: (raw) => {
               handleIncomingDataChannelMessage(raw, bridge);
@@ -727,6 +746,9 @@ export function App() {
               },
               onDiagnostics: (diag) => {
                 setRtcDiagnostics(diag);
+              },
+              onSignalError: (msg) => {
+                setErrorNotice(`信令／WebRTC 錯誤：${msg}`);
               },
               onDataChannelMessage: (raw) => {
                 handleIncomingDataChannelMessage(raw, bridge);
@@ -820,12 +842,14 @@ export function App() {
         onConnectionState: (connState) => setRtcConnectionState(connState),
         onDataChannelState: (dcState) => setDataChannelState(dcState),
         onDiagnostics: (diag) => setRtcDiagnostics(diag),
+        onSignalError: (msg) => setErrorNotice(`信令／WebRTC 錯誤：${msg}`),
         onDataChannelMessage: (raw) => {
           handleIncomingDataChannelMessage(raw, bridge);
         },
       });
       bridge.startPolling();
       setRtcBridge(bridge);
+      connLogger.info("HOST", "已啟動無頭 GATEWAY 出口代理 WebRTC 監聽");
       setStatusNotice("已自動啟動台灣網路出口代理通道（WebRTC DataChannel）");
     })();
   }, [
@@ -892,7 +916,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.2
+                v0.7.3
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1251,6 +1275,23 @@ export function App() {
           {activeTab === "DEPENDENCIES" && (
             <SetupDependenciesPanel platform={platform} />
           )}
+
+          <ConnectionLogPanel
+            context={{
+              appVersion: "v0.7.3",
+              platform,
+              role: state.localDevice.role,
+              deviceName: state.localDevice.deviceName,
+              deviceId: state.localDevice.deviceId,
+              peerDeviceName: state.peerDevice?.device_name,
+              pairingId: state.currentPairing?.id,
+              pairingStatus: state.currentPairing?.status,
+              serverUrl,
+              connectionState: rtcConnectionState,
+              dataChannelState,
+              iceTransportPolicy: forceRelayMode ? "relay" : "all",
+            }}
+          />
         </>
       )}
     </main>

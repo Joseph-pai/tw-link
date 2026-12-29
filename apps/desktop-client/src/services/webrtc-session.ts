@@ -1,3 +1,4 @@
+import { connLogger } from "./connection-logger.ts";
 import { PollingSignalingClient } from "./polling-signaling.ts";
 
 export interface IceServerEntry {
@@ -16,6 +17,7 @@ export interface WebRtcDiagnostics {
   answerReceived: boolean;
   localCandidates: { host: number; srflx: number; relay: number };
   remoteCandidates: number;
+  lastError: string | null;
 }
 
 export function createEmptyWebRtcDiagnostics(): WebRtcDiagnostics {
@@ -29,6 +31,7 @@ export function createEmptyWebRtcDiagnostics(): WebRtcDiagnostics {
     answerReceived: false,
     localCandidates: { host: 0, srflx: 0, relay: 0 },
     remoteCandidates: 0,
+    lastError: null,
   };
 }
 
@@ -59,6 +62,7 @@ export interface WebRtcBridgeOptions {
   onDataChannelState?: (state: RTCDataChannelState) => void;
   onDataChannelMessage?: (data: string) => void;
   onDiagnostics?: (diag: WebRtcDiagnostics) => void;
+  onSignalError?: (message: string) => void;
 }
 
 export const DEFAULT_STUN_ICE_SERVERS: IceServerEntry[] = [
@@ -79,33 +83,60 @@ export function isWebRtcSignalEvent(type: string): type is SignalingEventType {
 
 export function isFreshSignalMessage(
   createdAtIso: string,
-  bridgeStartedAtMs: number,
-  maxAgeMs = 30_000
+  referenceNowMs: number,
+  maxAgeMs = 120_000
 ): boolean {
   const ts = Date.parse(createdAtIso);
   if (!Number.isFinite(ts)) return true;
-  return ts >= bridgeStartedAtMs - maxAgeMs;
+  return ts >= referenceNowMs - maxAgeMs;
+}
+
+function summarizeIceServers(servers: IceServerEntry[]): string {
+  let stun = 0;
+  let turn = 0;
+  for (const s of servers) {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    for (const u of urls) {
+      if (/^turns?:/i.test(u)) turn += 1;
+      else if (/^stun:/i.test(u)) stun += 1;
+    }
+  }
+  return `stun=${stun}, turn=${turn}`;
 }
 
 /**
  * Manages a real browser/WebView RTCPeerConnection using Netlify HTTP polling
- * for SDP/ICE exchange, TURN relay fallback, ICE candidate queuing, and
- * clean renegotiation when the peer reconnects.
+ * for SDP/ICE exchange, TURN relay fallback, ICE candidate queuing, server-clock
+ * freshness checks (clock-skew proof), serialized polling, and detailed logging.
  */
 export class WebRtcPollingBridge {
   pc: RTCPeerConnection;
   private readonly options: WebRtcBridgeOptions;
-  private readonly startedAtMs = Date.now();
+  private readonly bridgeStartedLocalMs = Date.now();
+  private serverBaselineMs: number | null = null;
   private dataChannel: RTCDataChannel | null = null;
   private localStream: MediaStream | null = null;
   private pendingCandidates: RTCIceCandidateInit[] = [];
+  private processedSignalIds = new Set<number>();
   private pollTimer: number | null = null;
+  private inFlightPoll = false;
   private closed = false;
   private remoteStreamFallback: MediaStream | null = null;
   private diag: WebRtcDiagnostics = createEmptyWebRtcDiagnostics();
 
   constructor(options: WebRtcBridgeOptions) {
     this.options = options;
+    const servers =
+      options.iceServers.length > 0 ? options.iceServers : DEFAULT_STUN_ICE_SERVERS;
+    connLogger.info(
+      "WEBRTC",
+      `建立 WebRtcPollingBridge (policy=${options.iceTransportPolicy ?? "all"}, ${summarizeIceServers(servers)})`,
+      {
+        pairingId: options.pairingId,
+        local: options.localDeviceId.slice(0, 8),
+        peer: options.peerDeviceId.slice(0, 8),
+      }
+    );
     this.pc = this.createPeerConnection();
   }
 
@@ -122,6 +153,47 @@ export class WebRtcPollingBridge {
     this.options.onDiagnostics?.(this.diag);
   }
 
+  private recordError(stage: "SIGNAL" | "WEBRTC" | "DATACHANNEL", message: string, err?: unknown) {
+    const text = err instanceof Error ? `${message}: ${err.message}` : message;
+    this.diag.lastError = text;
+    connLogger.error(stage, message, err);
+    this.emitDiagnostics();
+    this.options.onSignalError?.(text);
+  }
+
+  private async sendSignalWithRetry(
+    params: {
+      pairing_id: string;
+      to_device_id: string;
+      from_device_id: string;
+      event_type: SignalingEventType;
+      payload: Record<string, unknown>;
+    },
+    retries = 1
+  ): Promise<void> {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      if (this.closed) return;
+      try {
+        await this.options.signaling.sendSignal(params);
+        if (params.event_type !== "SIGNAL_ICE") {
+          connLogger.info("SIGNAL", `已送出 ${params.event_type}`, {
+            attempt: attempt + 1,
+            to: params.to_device_id.slice(0, 8),
+          });
+        }
+        return;
+      } catch (err) {
+        if (attempt < retries) {
+          connLogger.warn("SIGNAL", `送出 ${params.event_type} 失敗，重試中`, err);
+          await new Promise((r) => globalThis.setTimeout(r, 800));
+        } else {
+          this.recordError("SIGNAL", `送出 ${params.event_type} 失敗`, err);
+          throw err;
+        }
+      }
+    }
+  }
+
   private createPeerConnection(): RTCPeerConnection {
     const pc = new RTCPeerConnection({
       iceServers: (this.options.iceServers.length > 0
@@ -136,33 +208,44 @@ export class WebRtcPollingBridge {
       if (type === "host") this.diag.localCandidates.host += 1;
       else if (type === "srflx") this.diag.localCandidates.srflx += 1;
       else if (type === "relay") this.diag.localCandidates.relay += 1;
+      connLogger.info(
+        "WEBRTC",
+        `產生本機 ICE 候選: type=${type ?? "unknown"}, proto=${event.candidate.protocol ?? "?"}`
+      );
       this.emitDiagnostics();
-      void this.options.signaling.sendSignal({
-        pairing_id: this.options.pairingId,
-        to_device_id: this.options.peerDeviceId,
-        from_device_id: this.options.localDeviceId,
-        event_type: "SIGNAL_ICE",
-        payload: { candidate: event.candidate.toJSON() },
-      });
+      void this.sendSignalWithRetry(
+        {
+          pairing_id: this.options.pairingId,
+          to_device_id: this.options.peerDeviceId,
+          from_device_id: this.options.localDeviceId,
+          event_type: "SIGNAL_ICE",
+          payload: { candidate: event.candidate.toJSON() },
+        },
+        0
+      ).catch(() => {});
     };
 
     pc.onicegatheringstatechange = () => {
       if (this.closed || this.pc !== pc) return;
+      connLogger.info("WEBRTC", `iceGatheringState → ${pc.iceGatheringState}`);
       this.emitDiagnostics();
     };
 
     pc.oniceconnectionstatechange = () => {
       if (this.closed || this.pc !== pc) return;
+      connLogger.info("WEBRTC", `iceConnectionState → ${pc.iceConnectionState}`);
       this.emitDiagnostics();
     };
 
     pc.onsignalingstatechange = () => {
       if (this.closed || this.pc !== pc) return;
+      connLogger.info("WEBRTC", `signalingState → ${pc.signalingState}`);
       this.emitDiagnostics();
     };
 
     pc.ontrack = (event) => {
       if (this.closed || this.pc !== pc || !this.options.onRemoteStream) return;
+      connLogger.info("WEBRTC", `收到遠端媒體軌道: kind=${event.track.kind}`);
       // WKWebView/Safari may omit event.streams[0]; build a MediaStream fallback from track.
       if (event.streams && event.streams[0]) {
         this.options.onRemoteStream(event.streams[0]);
@@ -177,12 +260,14 @@ export class WebRtcPollingBridge {
 
     pc.onconnectionstatechange = () => {
       if (this.closed || this.pc !== pc) return;
+      connLogger.info("WEBRTC", `connectionState → ${pc.connectionState}`);
       this.emitDiagnostics();
       this.options.onConnectionState?.(pc.connectionState);
     };
 
     pc.ondatachannel = (event) => {
       if (this.closed || this.pc !== pc) return;
+      connLogger.info("DATACHANNEL", `收到遠端 DataChannel: ${event.channel.label}`);
       this.attachDataChannel(event.channel);
     };
 
@@ -190,6 +275,10 @@ export class WebRtcPollingBridge {
   }
 
   private resetPeerConnectionForNewOffer(includeVideo = true) {
+    connLogger.warn(
+      "WEBRTC",
+      `重置 RTCPeerConnection 以處理新的 Offer (includeVideo=${includeVideo}, hasLocalStream=${Boolean(this.localStream)})`
+    );
     this.pendingCandidates = [];
     this.remoteStreamFallback = null;
     this.dataChannel?.close();
@@ -206,11 +295,14 @@ export class WebRtcPollingBridge {
   private async flushPendingCandidates() {
     const queued = this.pendingCandidates;
     this.pendingCandidates = [];
+    if (queued.length > 0) {
+      connLogger.info("WEBRTC", `套用暫存的遠端 ICE 候選數量: ${queued.length}`);
+    }
     for (const cand of queued) {
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(cand));
-      } catch {
-        // Ignore incompatible stale candidates.
+      } catch (err) {
+        connLogger.warn("WEBRTC", "套用暫存 ICE 候選失敗", err);
       }
     }
   }
@@ -222,11 +314,17 @@ export class WebRtcPollingBridge {
     }
     channel.onopen = () => {
       if (this.closed || this.dataChannel !== channel) return;
+      connLogger.info("DATACHANNEL", `DataChannel 已開啟 (${channel.label})`);
       this.options.onDataChannelState?.(channel.readyState);
     };
     channel.onclose = () => {
       if (this.closed || this.dataChannel !== channel) return;
+      connLogger.warn("DATACHANNEL", `DataChannel 已關閉 (${channel.label})`);
       this.options.onDataChannelState?.(channel.readyState);
+    };
+    channel.onerror = (event) => {
+      if (this.closed || this.dataChannel !== channel) return;
+      this.recordError("DATACHANNEL", "DataChannel 發生錯誤", String(event));
     };
     channel.onmessage = (event) => {
       if (this.closed || this.dataChannel !== channel) return;
@@ -253,6 +351,7 @@ export class WebRtcPollingBridge {
     for (const track of stream.getTracks()) {
       this.pc.addTrack(track, stream);
     }
+    connLogger.info("WEBRTC", `已掛載本機視訊串流: tracks=${stream.getTracks().length}`);
   }
 
   async createAndSendOffer(offerOpts?: {
@@ -279,27 +378,38 @@ export class WebRtcPollingBridge {
       offerToReceiveAudio: false,
     });
     await this.pc.setLocalDescription(offer);
+    connLogger.info(
+      "SIGNAL",
+      `準備送出 SIGNAL_OFFER (dataChannelOnly=${dataChannelOnly}, hasVideo=${offer.sdp?.includes("m=video") ?? false})`
+    );
 
-    await this.options.signaling.sendSignal({
-      pairing_id: this.options.pairingId,
-      to_device_id: this.options.peerDeviceId,
-      from_device_id: this.options.localDeviceId,
-      event_type: "SIGNAL_OFFER",
-      payload: { sdp: offer },
-    });
+    await this.sendSignalWithRetry(
+      {
+        pairing_id: this.options.pairingId,
+        to_device_id: this.options.peerDeviceId,
+        from_device_id: this.options.localDeviceId,
+        event_type: "SIGNAL_OFFER",
+        payload: { sdp: offer },
+      },
+      1
+    );
     this.diag.offerSent = true;
     this.emitDiagnostics();
   }
 
   async handleIncomingSignal(
     eventType: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    signalId?: number
   ): Promise<void> {
     if (this.closed || !isWebRtcSignalEvent(eventType)) return;
 
     if (eventType === "SIGNAL_OFFER" && payload.sdp) {
       const includeVideo = offerHasVideo(payload.sdp);
-      // Allow seamless reconnect when the controller sends a fresh offer to a busy/failed host PC.
+      connLogger.info(
+        "SIGNAL",
+        `收到 SIGNAL_OFFER (id=${signalId ?? "?"}, hasVideo=${includeVideo}, currentState=${this.pc.signalingState})`
+      );
       if (
         this.pc.signalingState !== "stable" ||
         this.pc.remoteDescription !== null ||
@@ -315,17 +425,30 @@ export class WebRtcPollingBridge {
       await this.flushPendingCandidates();
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
-      await this.options.signaling.sendSignal({
-        pairing_id: this.options.pairingId,
-        to_device_id: this.options.peerDeviceId,
-        from_device_id: this.options.localDeviceId,
-        event_type: "SIGNAL_ANSWER",
-        payload: { sdp: answer },
-      });
+      await this.sendSignalWithRetry(
+        {
+          pairing_id: this.options.pairingId,
+          to_device_id: this.options.peerDeviceId,
+          from_device_id: this.options.localDeviceId,
+          event_type: "SIGNAL_ANSWER",
+          payload: { sdp: answer },
+        },
+        1
+      );
       this.diag.answerSent = true;
       this.emitDiagnostics();
     } else if (eventType === "SIGNAL_ANSWER" && payload.sdp) {
-      if (this.pc.signalingState !== "have-local-offer") return;
+      connLogger.info(
+        "SIGNAL",
+        `收到 SIGNAL_ANSWER (id=${signalId ?? "?"}, currentState=${this.pc.signalingState})`
+      );
+      if (this.pc.signalingState !== "have-local-offer") {
+        connLogger.warn(
+          "SIGNAL",
+          `忽略 SIGNAL_ANSWER，因為目前 signalingState=${this.pc.signalingState}`
+        );
+        return;
+      }
       await this.pc.setRemoteDescription(
         new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit)
       );
@@ -342,32 +465,76 @@ export class WebRtcPollingBridge {
       }
       try {
         await this.pc.addIceCandidate(new RTCIceCandidate(cand));
-      } catch {
-        // Ignore stale ICE candidates from previous session attempts.
+      } catch (err) {
+        connLogger.warn("WEBRTC", `套用遠端 ICE 候選失敗 (id=${signalId ?? "?"})`, err);
       }
     }
   }
 
   startPolling() {
     if (this.pollTimer !== null) return;
-    const maxAgeMs = this.options.staleSignalWindowMs ?? 30_000;
+    const maxAgeMs = this.options.staleSignalWindowMs ?? 120_000;
+    connLogger.info(
+      "SIGNAL",
+      `啟動信令輪詢 (interval=${this.options.signaling.pollIntervalMs}ms, maxAge=${maxAgeMs}ms)`
+    );
+
     const poll = async () => {
-      if (this.closed) return;
+      if (this.closed || this.inFlightPoll) return;
+      this.inFlightPoll = true;
       try {
         const messages = await this.options.signaling.pollOnce(
           this.options.localDeviceId
         );
+        // Anchor freshness reference to server clock once observed to avoid local clock skew drops.
+        if (this.serverBaselineMs === null) {
+          const serverNow = this.options.signaling.getServerNowMs();
+          if (serverNow !== null) {
+            this.serverBaselineMs = serverNow;
+            const skewSec = Math.round((serverNow - Date.now()) / 1000);
+            connLogger.info(
+              "SIGNAL",
+              `已對齊信令伺服器時間（本機時鐘偏差約 ${skewSec}s）`
+            );
+          }
+        }
+        const referenceNowMs = this.serverBaselineMs ?? this.bridgeStartedLocalMs;
+
         for (const msg of messages) {
-          if (msg.pairing_id !== this.options.pairingId) continue;
-          if (!isFreshSignalMessage(msg.created_at, this.startedAtMs, maxAgeMs)) {
+          if (this.processedSignalIds.has(msg.id)) continue;
+          this.processedSignalIds.add(msg.id);
+
+          if (msg.pairing_id !== this.options.pairingId) {
+            connLogger.warn(
+              "SIGNAL",
+              `忽略不同配對的信令 id=${msg.id} (${msg.event_type})`
+            );
             continue;
           }
-          await this.handleIncomingSignal(msg.event_type, msg.payload);
+          if (!isFreshSignalMessage(msg.created_at, referenceNowMs, maxAgeMs)) {
+            connLogger.warn(
+              "SIGNAL",
+              `忽略過期信令 id=${msg.id} (${msg.event_type}, created_at=${msg.created_at})`
+            );
+            continue;
+          }
+          try {
+            await this.handleIncomingSignal(msg.event_type, msg.payload, msg.id);
+          } catch (err) {
+            this.recordError(
+              "WEBRTC",
+              `處理信令 ${msg.event_type} (id=${msg.id}) 失敗`,
+              err
+            );
+          }
         }
-      } catch {
-        // Keep polling on transient network errors.
+      } catch (err) {
+        connLogger.warn("SIGNAL", "信令輪詢暫時失敗", err);
+      } finally {
+        this.inFlightPoll = false;
       }
     };
+
     void poll();
     this.pollTimer = window.setInterval(
       () => void poll(),
@@ -376,6 +543,9 @@ export class WebRtcPollingBridge {
   }
 
   close() {
+    if (!this.closed) {
+      connLogger.info("WEBRTC", "關閉 WebRtcPollingBridge");
+    }
     this.closed = true;
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
