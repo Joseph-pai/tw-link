@@ -300,9 +300,12 @@ export function NetworkDiagnosticsPage({
                 <button
                   type="button"
                   className="tw-btn tw-btn-primary"
+                  disabled={dataChannelState === "connecting"}
                   onClick={onConnectWebRtcProxy}
                 >
-                  連線 · 台北出口代理 (WebRTC)
+                  {dataChannelState === "connecting"
+                    ? "連線建立中..."
+                    : "連線 · 台北出口代理 (WebRTC)"}
                 </button>
               )}
             </div>

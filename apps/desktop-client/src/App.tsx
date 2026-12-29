@@ -126,6 +126,7 @@ export function App() {
   const autoStartedDesktopSessionRef = useRef<string | null>(null);
   const autoStartedGatewaySessionRef = useRef<string | null>(null);
   const streamChainsRef = useRef<Map<string, Promise<void>>>(new Map());
+  const activeBridgeRef = useRef<WebRtcPollingBridge | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -563,6 +564,8 @@ export function App() {
                 "PROXY",
                 `送出 tcp_open ${msg.id} → ${msg.host ?? "?"}:${msg.port ?? "?"}`
               );
+            } else if (msg.type === "tcp_opened") {
+              connLogger.info("PROXY", `[HOST] 送出 tcp_opened ${msg.id}`);
             } else if (msg.type === "tcp_close" && msg.error) {
               connLogger.warn(
                 "PROXY",
@@ -599,10 +602,19 @@ export function App() {
     }
   }, [localProxyRunning, dataChannelState]);
 
+  const replaceActiveBridge = (next: WebRtcPollingBridge | null) => {
+    const prev = activeBridgeRef.current;
+    if (prev && prev !== next) {
+      prev.close();
+    }
+    activeBridgeRef.current = next;
+    setRtcBridge(next);
+  };
+
   const stopAllRtcAndShare = () => {
     stopLocalProxySafe();
+    replaceActiveBridge(null);
     rtcBridge?.close();
-    setRtcBridge(null);
     setRemoteStream(null);
     setRtcConnectionState(null);
     setDataChannelState(null);
@@ -673,7 +685,7 @@ export function App() {
       });
       bridge.addLocalMediaStream(stream);
       bridge.startPolling();
-      setRtcBridge(bridge);
+      replaceActiveBridge(bridge);
       setState((prev) => ({ ...prev, beingControlled: true }));
       setStatusNotice("正在分享台北桌面（WebRTC P2P 等待上海端連線...）");
 
@@ -781,7 +793,7 @@ export function App() {
                   : "WebRTC 啟動失敗"
               );
             });
-          setRtcBridge(bridge);
+          replaceActiveBridge(bridge);
           setStatusNotice("正在建立遠端桌面連線...");
           setActiveTab("DESKTOP");
         } else if (mode === "GATEWAY") {
@@ -842,7 +854,7 @@ export function App() {
                     : "出口代理連線失敗"
                 );
               });
-            setRtcBridge(bridge);
+            replaceActiveBridge(bridge);
             setStatusNotice(
               "正在建立 WebRTC DataChannel 內建代理通道（免 VPS）..."
             );
@@ -925,7 +937,7 @@ export function App() {
         },
       });
       bridge.startPolling();
-      setRtcBridge(bridge);
+      replaceActiveBridge(bridge);
       connLogger.info("HOST", "已啟動無頭 GATEWAY 出口代理 WebRTC 監聽");
       setStatusNotice("已自動啟動台灣網路出口代理通道（WebRTC DataChannel）");
     })();
@@ -993,7 +1005,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.5
+                v0.7.6
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1355,7 +1367,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.5",
+              appVersion: "v0.7.6",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

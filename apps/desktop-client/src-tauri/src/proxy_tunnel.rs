@@ -58,11 +58,16 @@ pub struct ProxyManager {
 }
 
 fn push_bounded(queue: &Arc<Mutex<Vec<ProxyTunnelMessage>>>, msg: ProxyTunnelMessage) {
-    let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-    if q.len() >= MAX_QUEUE_LEN {
-        q.remove(0);
+    loop {
+        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() < MAX_QUEUE_LEN {
+            q.push(msg);
+            return;
+        }
+        drop(q);
+        // Backpressure instead of dropping TCP bytes (dropping corrupts TLS/HTTP2 framing).
+        thread::sleep(Duration::from_millis(5));
     }
-    q.push(msg);
 }
 
 impl ProxyManager {

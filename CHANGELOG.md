@@ -2,6 +2,16 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.6] - 2026-12-29
+
+### Fixed
+- **Root-cause fix for Chrome proxy sending `tcp_open` with zero `tcp_opened` replies**:
+  - Enforced a **single active `WebRtcPollingBridge` (`activeBridgeRef` + `replaceActiveBridge`)** in `App.tsx`, closing any previous bridge before starting a new one so the Taipei host cannot run two overlapping bridges answering the same `SIGNAL_OFFER` and leaving `drain_host_tx` attached to the wrong bridge.
+  - Changed `push_bounded()` in `proxy_tunnel.rs` from dropping oldest packets (`q.remove(0)`, which corrupted TLS/HTTP2 streams) to sleeping briefly for backpressure.
+  - Added `[HOST] 送出 tcp_opened` logging when the host transmits stream open confirmations.
+  - Disabled the **「連線 · 台北出口代理 (WebRTC)」** button while `dataChannelState === "connecting"` to prevent accidental multi-offer clicks.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.6`.
+
 ## [v0.7.5] - 2026-12-29
 
 ### Fixed & Improved
