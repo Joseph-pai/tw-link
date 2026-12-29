@@ -389,9 +389,22 @@ export function NetworkDiagnosticsPage({
                 )}
               </div>
             </div>
-            <div style={{ fontSize: 12, color: "#24292f", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 12, color: "#24292f", lineHeight: 1.55 }}>
               <div>
-                • <strong>macOS 系統代理</strong>：系統設定 → 網路 → 詳細資料 → 代理 → 勾選「網頁代理 (HTTP)」與「安全網頁代理 (HTTPS)」，位址填 <code>127.0.0.1</code>、連接埠填 <code>{localProxyPort}</code>。
+                • <strong>macOS 系統代理（必設忽略名單）</strong>：系統設定 → 網路 → 詳細資料 → 代理 → 勾選「網頁代理 (HTTP)」與「安全網頁代理 (HTTPS)」，位址填 <code>127.0.0.1</code>、連接埠填 <code>{localProxyPort}</code>；<strong>下方「忽略這些主機與網域」務必填入</strong>：
+                <code>localhost, 127.0.0.1, *.netlify.app, *.metered.ca</code>
+                <button
+                  type="button"
+                  className="tw-btn"
+                  style={{ marginLeft: 8, padding: "2px 8px", fontSize: 11 }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(
+                      "localhost, 127.0.0.1, *.netlify.app, *.metered.ca"
+                    );
+                  }}
+                >
+                  複製忽略名單
+                </button>
               </div>
               <div>
                 • <strong>終端機驗證</strong>：

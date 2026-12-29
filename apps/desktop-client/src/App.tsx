@@ -128,7 +128,7 @@ export function App() {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [showGuide, setShowGuide] = useState(true);
+  const [showGuide, setShowGuide] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("HOME");
   const [desktopSnapshot, setDesktopSnapshot] = useState<DesktopSessionSnapshot>(
     () => createIdleDesktopViewer()
@@ -695,15 +695,17 @@ export function App() {
               handleIncomingDataChannelMessage(raw, bridge);
             },
           });
-          bridge.startPolling();
           setRtcConnectionState(bridge.pc.connectionState);
-          void bridge.createAndSendOffer().catch((err) => {
-            setErrorNotice(
-              err instanceof Error
-                ? `WebRTC 啟動失敗：${err.message}`
-                : "WebRTC 啟動失敗"
-            );
-          });
+          void bridge
+            .createAndSendOffer()
+            .then(() => bridge.startPolling())
+            .catch((err) => {
+              setErrorNotice(
+                err instanceof Error
+                  ? `WebRTC 啟動失敗：${err.message}`
+                  : "WebRTC 啟動失敗"
+              );
+            });
           setRtcBridge(bridge);
           setStatusNotice("正在建立遠端桌面連線...");
           setActiveTab("DESKTOP");
@@ -754,10 +756,10 @@ export function App() {
                 handleIncomingDataChannelMessage(raw, bridge);
               },
             });
-            bridge.startPolling();
             setRtcConnectionState(bridge.pc.connectionState);
             void bridge
               .createAndSendOffer()
+              .then(() => bridge.startPolling())
               .catch((err) => {
                 setErrorNotice(
                   err instanceof Error
@@ -916,7 +918,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.3
+                v0.7.4
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1278,7 +1280,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.3",
+              appVersion: "v0.7.4",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

@@ -118,6 +118,7 @@ export class WebRtcPollingBridge {
   private localStream: MediaStream | null = null;
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private processedSignalIds = new Set<number>();
+  private activeOfferId: string | null = null;
   private pollTimer: number | null = null;
   private inFlightPoll = false;
   private closed = false;
@@ -219,7 +220,10 @@ export class WebRtcPollingBridge {
           to_device_id: this.options.peerDeviceId,
           from_device_id: this.options.localDeviceId,
           event_type: "SIGNAL_ICE",
-          payload: { candidate: event.candidate.toJSON() },
+          payload: {
+            candidate: event.candidate.toJSON(),
+            ...(this.activeOfferId ? { offer_id: this.activeOfferId } : {}),
+          },
         },
         0
       ).catch(() => {});
@@ -363,6 +367,8 @@ export class WebRtcPollingBridge {
     this.attachDataChannel(channel);
 
     const dataChannelOnly = offerOpts?.dataChannelOnly === true;
+    const offerId = `of-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    this.activeOfferId = offerId;
 
     // Explicit recvonly video transceiver improves WKWebView/Safari track negotiation
     // for remote desktop mode; omit for DataChannel-only egress proxy mode.
@@ -380,7 +386,7 @@ export class WebRtcPollingBridge {
     await this.pc.setLocalDescription(offer);
     connLogger.info(
       "SIGNAL",
-      `準備送出 SIGNAL_OFFER (dataChannelOnly=${dataChannelOnly}, hasVideo=${offer.sdp?.includes("m=video") ?? false})`
+      `準備送出 SIGNAL_OFFER (offerId=${offerId}, dataChannelOnly=${dataChannelOnly}, hasVideo=${offer.sdp?.includes("m=video") ?? false})`
     );
 
     await this.sendSignalWithRetry(
@@ -389,7 +395,7 @@ export class WebRtcPollingBridge {
         to_device_id: this.options.peerDeviceId,
         from_device_id: this.options.localDeviceId,
         event_type: "SIGNAL_OFFER",
-        payload: { sdp: offer },
+        payload: { sdp: offer, offer_id: offerId },
       },
       1
     );
@@ -406,9 +412,12 @@ export class WebRtcPollingBridge {
 
     if (eventType === "SIGNAL_OFFER" && payload.sdp) {
       const includeVideo = offerHasVideo(payload.sdp);
+      const offerId =
+        typeof payload.offer_id === "string" ? payload.offer_id : null;
+      this.activeOfferId = offerId;
       connLogger.info(
         "SIGNAL",
-        `收到 SIGNAL_OFFER (id=${signalId ?? "?"}, hasVideo=${includeVideo}, currentState=${this.pc.signalingState})`
+        `收到 SIGNAL_OFFER (id=${signalId ?? "?"}, offerId=${offerId ?? "none"}, hasVideo=${includeVideo}, currentState=${this.pc.signalingState})`
       );
       if (
         this.pc.signalingState !== "stable" ||
@@ -431,16 +440,28 @@ export class WebRtcPollingBridge {
           to_device_id: this.options.peerDeviceId,
           from_device_id: this.options.localDeviceId,
           event_type: "SIGNAL_ANSWER",
-          payload: { sdp: answer },
+          payload: {
+            sdp: answer,
+            ...(offerId ? { offer_id: offerId } : {}),
+          },
         },
         1
       );
       this.diag.answerSent = true;
       this.emitDiagnostics();
     } else if (eventType === "SIGNAL_ANSWER" && payload.sdp) {
+      const answerOfferId =
+        typeof payload.offer_id === "string" ? payload.offer_id : null;
+      if (this.activeOfferId && answerOfferId !== this.activeOfferId) {
+        connLogger.warn(
+          "SIGNAL",
+          `忽略舊的 SIGNAL_ANSWER (id=${signalId ?? "?"}, answerOfferId=${answerOfferId ?? "none"}, activeOfferId=${this.activeOfferId})`
+        );
+        return;
+      }
       connLogger.info(
         "SIGNAL",
-        `收到 SIGNAL_ANSWER (id=${signalId ?? "?"}, currentState=${this.pc.signalingState})`
+        `收到 SIGNAL_ANSWER (id=${signalId ?? "?"}, offerId=${answerOfferId ?? "none"}, currentState=${this.pc.signalingState})`
       );
       if (this.pc.signalingState !== "have-local-offer") {
         connLogger.warn(
@@ -456,6 +477,11 @@ export class WebRtcPollingBridge {
       this.diag.answerReceived = true;
       this.emitDiagnostics();
     } else if (eventType === "SIGNAL_ICE" && payload.candidate) {
+      const iceOfferId =
+        typeof payload.offer_id === "string" ? payload.offer_id : null;
+      if (this.activeOfferId && iceOfferId && iceOfferId !== this.activeOfferId) {
+        return;
+      }
       this.diag.remoteCandidates += 1;
       this.emitDiagnostics();
       const cand = payload.candidate as RTCIceCandidateInit;

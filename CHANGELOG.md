@@ -2,6 +2,16 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.4] - 2026-12-29
+
+### Fixed & Improved
+- **Root-cause fix for reconnects & Desktop↔Gateway switching failing after the 1st connection**:
+  - Added unique `offer_id` correlation across `SIGNAL_OFFER`, `SIGNAL_ANSWER`, and `SIGNAL_ICE` in `webrtc-session.ts`. Previously, each reconnect started a fresh `PollingSignalingClient` (`afterId=0`) and immediately accepted an old `SIGNAL_ANSWER` (e.g. `id=2305`) from attempt 1, transitioning to `stable` and dropping the real new answer.
+  - Started controller polling only after `createAndSendOffer()` finishes sending the new offer.
+- **Onboarding Guide default off**: `showGuide` now defaults to `false` (still toggleable from the header button).
+- **macOS Proxy bypass list guidance**: Added explicit required bypass list (`localhost, 127.0.0.1, *.netlify.app, *.metered.ca`) and a one-click **「複製忽略名單」** button in `NetworkDiagnosticsPage.tsx` to prevent TaiwanLink from looping through its own local proxy.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.4`.
+
 ## [v0.7.3] - 2026-12-29
 
 ### Added & Fixed
