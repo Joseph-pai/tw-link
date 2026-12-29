@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-const READ_CHUNK_SIZE: usize = 16_384;
+const READ_CHUNK_SIZE: usize = 8_192;
 const MAX_QUEUE_LEN: usize = 4_096;
 
 #[derive(Clone, Serialize)]
@@ -122,7 +122,7 @@ impl ProxyManager {
         *self.active_port.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let mut map = self.client_streams.lock().unwrap_or_else(|e| e.into_inner());
         for (_, state) in map.drain() {
-            let _ = state.writer.shutdown(Shutdown::Both);
+            let _ = state.writer.shutdown(Shutdown::Write);
         }
         self.proxy_tx_queue
             .lock()
@@ -166,7 +166,7 @@ impl ProxyManager {
     pub fn client_close_stream(&self, id: &str) {
         let mut map = self.client_streams.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = map.remove(id) {
-            let _ = state.writer.shutdown(Shutdown::Both);
+            let _ = state.writer.shutdown(Shutdown::Write);
         }
     }
 
@@ -198,8 +198,8 @@ impl ProxyManager {
 
         thread::spawn(move || {
             let addr_str = format!("{host}:{port}");
-            let resolved = match addr_str.to_socket_addrs() {
-                Ok(mut it) => it.next(),
+            let mut resolved_addrs: Vec<_> = match addr_str.to_socket_addrs() {
+                Ok(it) => it.collect(),
                 Err(e) => {
                     host_pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                     push_bounded(
@@ -216,7 +216,9 @@ impl ProxyManager {
                     return;
                 }
             };
-            let Some(sock_addr) = resolved else {
+            // Prefer IPv4 first to avoid failures on hosts without IPv6 routing.
+            resolved_addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+            if resolved_addrs.is_empty() {
                 host_pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                 push_bounded(
                     &host_tx,
@@ -230,11 +232,24 @@ impl ProxyManager {
                     },
                 );
                 return;
-            };
+            }
 
-            let mut stream = match TcpStream::connect_timeout(&sock_addr, Duration::from_secs(10)) {
-                Ok(s) => s,
-                Err(e) => {
+            let mut connected = None;
+            let mut last_err = String::new();
+            for sock_addr in resolved_addrs.iter().take(4) {
+                match TcpStream::connect_timeout(sock_addr, Duration::from_secs(8)) {
+                    Ok(s) => {
+                        connected = Some(s);
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = format!("{sock_addr}: {e}");
+                    }
+                }
+            }
+            let mut stream = match connected {
+                Some(s) => s,
+                None => {
                     host_pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                     push_bounded(
                         &host_tx,
@@ -244,7 +259,7 @@ impl ProxyManager {
                             host: None,
                             port: None,
                             data_b64: None,
-                            error: Some(format!("Connect failed: {e}")),
+                            error: Some(format!("Connect failed: {last_err}")),
                         },
                     );
                     return;
@@ -303,6 +318,7 @@ impl ProxyManager {
             );
 
             let mut buf = vec![0u8; READ_CHUNK_SIZE];
+            let mut close_err: Option<String> = None;
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
@@ -319,7 +335,10 @@ impl ProxyManager {
                             },
                         );
                     }
-                    Err(_) => break,
+                    Err(e) => {
+                        close_err = Some(format!("host read error: {e}"));
+                        break;
+                    }
                 }
             }
 
@@ -336,7 +355,7 @@ impl ProxyManager {
                     host: None,
                     port: None,
                     data_b64: None,
-                    error: None,
+                    error: close_err,
                 },
             );
         });
@@ -374,7 +393,7 @@ impl ProxyManager {
             .remove(id);
         let mut map = self.host_streams.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(stream) = map.remove(id) {
-            let _ = stream.shutdown(Shutdown::Both);
+            let _ = stream.shutdown(Shutdown::Write);
         }
     }
 }

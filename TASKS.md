@@ -50,11 +50,12 @@
 - [x] **T-20g 方案 A 本機 HTTP/HTTPS 代理（v0.7.0 / v0.7.1）**：新增零依賴 Rust `proxy_tunnel.rs`（預設 `127.0.0.1:10808`），透過 WebRTC DataChannel 轉發瀏覽器／系統 HTTP/HTTPS 流量經由台北上網（免 VPS），並保留方案 B（WireGuard VPN）選項；斷線／解綁自動停止本機代理，受控端阻擋 localhost／私網 IP；修復 Windows `E0583` 編譯錯誤
 - [x] **T-20h 修復遠端桌面黑畫面彈窗與 WebRTC 協商衝突（v0.7.2）**：`RemoteDesktopViewer` 僅在收到真實畫面幀後自動彈窗並保留重連按鈕；`webrtc-session.ts` 補齊 `ontrack` 防護、區分 `conn`/`ice` 診斷、依 `offerHasVideo` 決定是否附掛視訊軌；`GATEWAY` 改回 `v0.5.1` 標準協商
 - [x] **T-20i 根治信令時鐘偏差／輪詢競態、新增可下載連線 Log 與更換新圖標（v0.7.3）**：以 HTTP `Date` 標頭對齊伺服器時間避免過濾有效信令、加入 `inFlightPoll` 序列輪詢與 `processedSignalIds` 去重、信令送出重試與錯誤顯示、新增雙端可下載 `ConnectionLogPanel`（`.txt` / 複製 / 即時檢視）；以 `icon/twlink.jpeg` 轉檔更新 App 圖標
-- [x] **T-20j 根治重連吃舊 Answer Bug（`offer_id` 關聯）、導引預設關閉與代理忽略名單（v0.7.4）**：由 `v0.7.3` 實機 Log 確認重連時 `afterId=0` 誤吞第一次的 `SIGNAL_ANSWER`；改為每筆 Offer/Answer/ICE 綁定唯一 `offer_id` 並延後至 Offer 送出後才開始輪詢；使用導引預設關閉；補齊 macOS 系統代理必設忽略名單與一鍵複製
+- [x] **T-20j 根治重連吃舊 Answer Bug（`offer_id` 關聯）、導引預設關閉與代理忽略名單（v0.7.4）**：由 `v0.7.3` 實機 Log 確認重連時 `afterId=0` 誤吞第一次的 `SIGNAL_ANSWER`；改為每筆 Offer/Answer/ICE 綁定唯一 `offer_id` 並延後至 Offer 送出後才開始輪詢；使用導引預設關閉；補齊 macOS 系統代理必設忽略名單與一鍵複製；**已實測 `api.ipify.org` 透過 `127.0.0.1:10808` 回傳 `36.229.221.168`（TLS 1.3 + HTTP/2）**
+- [x] **T-20k 修復大型台灣網站 `Connection reset by peer` 與更換 `icon/TW-Link.png` 圖標（v0.7.5）**：分塊降至 `8 KB`（SCTP 安全範圍）、加入每連線嚴格 FIFO 佇列與 `bufferedAmount` 背壓控制、台北端優先 IPv4 與多 IP 重試、改用優雅 `Shutdown::Write`、補齊 `[PROXY]` Log；套用最新 `icon/TW-Link.png`
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.4` 切換遠端桌面／台灣出口多次重連、以及設好忽略名單後的瀏覽器代理上網
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.5` 開啟 `www.pchome.com.tw` 與其他台灣網站／瀏覽器
 
 ## 待辦項目（BACKLOG）
 

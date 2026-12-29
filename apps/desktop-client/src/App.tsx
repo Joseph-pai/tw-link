@@ -125,6 +125,7 @@ export function App() {
   });
   const autoStartedDesktopSessionRef = useRef<string | null>(null);
   const autoStartedGatewaySessionRef = useRef<string | null>(null);
+  const streamChainsRef = useRef<Map<string, Promise<void>>>(new Map());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -406,30 +407,65 @@ export function App() {
     }
 
     // Bidirectional TCP proxy tunnel over WebRTC DataChannel (Plan A).
+    // Strictly serialize IPC calls per stream id so tcp_close never overtakes tcp_data.
     if (isProxyTunnelPacket(parsed)) {
-      if (state.localDevice?.role === "HOST") {
-        if (parsed.type === "tcp_open" && parsed.host && parsed.port) {
-          void invokeHostTcpOpen(parsed.id, parsed.host, parsed.port).catch(() => {
+      const streamId = parsed.id;
+      const isHost = state.localDevice?.role === "HOST";
+      const prev = streamChainsRef.current.get(streamId) ?? Promise.resolve();
+      const next = prev
+        .then(async () => {
+          if (isHost) {
+            if (parsed.type === "tcp_open" && parsed.host && parsed.port) {
+              connLogger.info(
+                "PROXY",
+                `[HOST] tcp_open ${streamId} → ${parsed.host}:${parsed.port}`
+              );
+              await invokeHostTcpOpen(streamId, parsed.host, parsed.port);
+            } else if (parsed.type === "tcp_data" && parsed.data_b64) {
+              await invokeHostTcpWrite(streamId, parsed.data_b64);
+            } else if (parsed.type === "tcp_close") {
+              if (parsed.error) {
+                connLogger.warn(
+                  "PROXY",
+                  `[HOST] tcp_close ${streamId}: ${parsed.error}`
+                );
+              }
+              await invokeHostTcpClose(streamId);
+              streamChainsRef.current.delete(streamId);
+            }
+          } else {
+            if (parsed.type === "tcp_opened") {
+              connLogger.info("PROXY", `[CTRL] tcp_opened ${streamId}`);
+              await invokeProxyStreamOpened(streamId);
+            } else if (parsed.type === "tcp_data" && parsed.data_b64) {
+              await invokeProxyPushData(streamId, parsed.data_b64);
+            } else if (parsed.type === "tcp_close") {
+              if (parsed.error) {
+                connLogger.warn(
+                  "PROXY",
+                  `[CTRL] tcp_close ${streamId}: ${parsed.error}`
+                );
+              }
+              await invokeProxyCloseStream(streamId);
+              streamChainsRef.current.delete(streamId);
+            }
+          }
+        })
+        .catch((err) => {
+          connLogger.error(
+            "PROXY",
+            `處理代理封包 ${parsed.type} (${streamId}) 失敗`,
+            err
+          );
+          if (isHost && parsed.type === "tcp_open") {
             bridgeRef.sendControlMessage({
               type: "tcp_close",
-              id: parsed.id,
-              error: "host_tcp_open_failed",
+              id: streamId,
+              error: err instanceof Error ? err.message : "host_tcp_open_failed",
             });
-          });
-        } else if (parsed.type === "tcp_data" && parsed.data_b64) {
-          void invokeHostTcpWrite(parsed.id, parsed.data_b64).catch(() => {});
-        } else if (parsed.type === "tcp_close") {
-          void invokeHostTcpClose(parsed.id).catch(() => {});
-        }
-      } else {
-        if (parsed.type === "tcp_opened") {
-          void invokeProxyStreamOpened(parsed.id).catch(() => {});
-        } else if (parsed.type === "tcp_data" && parsed.data_b64) {
-          void invokeProxyPushData(parsed.id, parsed.data_b64).catch(() => {});
-        } else if (parsed.type === "tcp_close") {
-          void invokeProxyCloseStream(parsed.id).catch(() => {});
-        }
-      }
+          }
+        });
+      streamChainsRef.current.set(streamId, next);
       return;
     }
 
@@ -456,12 +492,14 @@ export function App() {
 
   const stopLocalProxySafe = () => {
     setLocalProxyRunning(false);
+    streamChainsRef.current.clear();
     void invokeStopLocalProxy().catch(() => {});
   };
 
   const handleToggleLocalProxy = async () => {
     setErrorNotice(null);
     if (localProxyRunning) {
+      connLogger.info("PROXY", "手動停止本機代理");
       stopLocalProxySafe();
       setStatusNotice("已停止本機 HTTP/HTTPS 代理");
       return;
@@ -472,12 +510,14 @@ export function App() {
         setErrorNotice("目前環境不支援本機代理（請在打包後的桌面 App 中執行）");
         return;
       }
+      connLogger.info("PROXY", `已啟動本機 HTTP/HTTPS 代理 127.0.0.1:${boundPort}`);
       setLocalProxyPort(boundPort);
       setLocalProxyRunning(true);
       setStatusNotice(
         `已啟動本機台灣出口代理：http://127.0.0.1:${boundPort}（瀏覽器/系統設定代理後即可經由台北上網）`
       );
     } catch (err) {
+      connLogger.error("PROXY", "啟動本機代理失敗", err);
       setLocalProxyRunning(false);
       setErrorNotice(
         err instanceof Error ? err.message : "啟動本機代理失敗"
@@ -485,26 +525,61 @@ export function App() {
     }
   };
 
-  // Drain outgoing Rust proxy tunnel queues and forward over WebRTC DataChannel.
+  // Drain outgoing Rust proxy tunnel queues and forward over WebRTC DataChannel
+  // with bufferedAmount backpressure so large webpages do not overflow SCTP.
   useEffect(() => {
     if (!rtcBridge || !state.localDevice) return;
     const isHost = state.localDevice.role === "HOST";
     let stopped = false;
     let inFlight = false;
+    let pendingTx: Array<Record<string, unknown>> = [];
 
     const timer = window.setInterval(() => {
       if (stopped || inFlight || !rtcBridge.isDataChannelOpen()) return;
+      if (rtcBridge.getDataChannelBufferedAmount() > 512_000) return;
+
+      // Flush buffered outgoing packets first before draining more from Rust.
+      if (pendingTx.length > 0) {
+        while (
+          pendingTx.length > 0 &&
+          rtcBridge.getDataChannelBufferedAmount() <= 512_000
+        ) {
+          const item = pendingTx.shift()!;
+          if (!rtcBridge.sendControlMessage(item)) {
+            pendingTx.unshift(item);
+            break;
+          }
+        }
+        return;
+      }
+
       inFlight = true;
       const drain = isHost ? invokeDrainHostTx() : invokeDrainProxyTx();
       void drain
         .then((messages) => {
           for (const msg of messages) {
-            rtcBridge.sendControlMessage(
-              msg as unknown as Record<string, unknown>
-            );
+            if (msg.type === "tcp_open") {
+              connLogger.info(
+                "PROXY",
+                `送出 tcp_open ${msg.id} → ${msg.host ?? "?"}:${msg.port ?? "?"}`
+              );
+            } else if (msg.type === "tcp_close" && msg.error) {
+              connLogger.warn(
+                "PROXY",
+                `送出 tcp_close ${msg.id}: ${msg.error}`
+              );
+            }
+            const payload = msg as unknown as Record<string, unknown>;
+            if (rtcBridge.getDataChannelBufferedAmount() > 512_000) {
+              pendingTx.push(payload);
+            } else if (!rtcBridge.sendControlMessage(payload)) {
+              pendingTx.push(payload);
+            }
           }
         })
-        .catch(() => {})
+        .catch((err) => {
+          connLogger.error("PROXY", "drain 代理佇列失敗", err);
+        })
         .finally(() => {
           inFlight = false;
         });
@@ -918,7 +993,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.4
+                v0.7.5
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1280,7 +1355,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.4",
+              appVersion: "v0.7.5",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

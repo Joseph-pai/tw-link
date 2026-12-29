@@ -2,6 +2,18 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.5] - 2026-12-29
+
+### Fixed & Improved
+- **Real-world Taiwan website proxying (`curl: (56) Recv failure: Connection reset by peer` fix)**:
+  - Reduced `READ_CHUNK_SIZE` in `proxy_tunnel.rs` from `16 KB` (~22 KB JSON) to **`8 KB` (~11 KB JSON)** to stay safely under cross-browser WebRTC SCTP 16 KB message limits.
+  - Added strict **per-stream FIFO Promise serialization** (`streamChainsRef`) in `App.tsx` so `tcp_opened` → `tcp_data` → `tcp_close` execute in exact byte order and `tcp_close` can never overtake `tcp_data`.
+  - Added **`bufferedAmount` backpressure** (`512 KB` threshold + pending TX queue) and `DataChannel.send` error handling in `webrtc-session.ts` and `App.tsx`.
+  - Preferred **IPv4 addresses first** when connecting from the Taipei host and tried up to 4 resolved addresses; replaced abrupt `Shutdown::Both` (TCP RST) with graceful `Shutdown::Write` (TCP FIN).
+  - Added full **`[PROXY]` diagnostic logging** (`start_local_proxy`, `tcp_open`, `tcp_opened`, `tcp_close` with error reasons).
+- **Updated App Icon**: Replaced `icon/twlink.png` and `apps/desktop-client/src/assets/twlink.png` from the new `icon/TW-Link.png` (1254×1254).
+- **Version bump**: Updated workspace version and UI badge to `v0.7.5`.
+
 ## [v0.7.4] - 2026-12-29
 
 ### Fixed & Improved

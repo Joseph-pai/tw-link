@@ -342,12 +342,21 @@ export class WebRtcPollingBridge {
     return this.dataChannel?.readyState === "open";
   }
 
+  getDataChannelBufferedAmount(): number {
+    return this.dataChannel?.bufferedAmount ?? 0;
+  }
+
   sendControlMessage(payload: Record<string, unknown>): boolean {
     if (!this.dataChannel || this.dataChannel.readyState !== "open") {
       return false;
     }
-    this.dataChannel.send(JSON.stringify(payload));
-    return true;
+    try {
+      this.dataChannel.send(JSON.stringify(payload));
+      return true;
+    } catch (err) {
+      connLogger.warn("DATACHANNEL", "DataChannel send 失敗", err);
+      return false;
+    }
   }
 
   addLocalMediaStream(stream: MediaStream) {
