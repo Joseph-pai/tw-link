@@ -885,7 +885,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.0
+                v0.7.1
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>

@@ -2,6 +2,12 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.1] - 2026-12-29
+
+### Fixed
+- **Windows build error (`E0583: file not found for module proxy_tunnel`)**: Removed duplicate `mod proxy_tunnel;` accidentally inserted inside `#[cfg(windows)] mod windows_input` in `apps/desktop-client/src-tauri/src/main.rs`.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.1`.
+
 ## [v0.7.0] - 2026-12-29
 
 ### Added

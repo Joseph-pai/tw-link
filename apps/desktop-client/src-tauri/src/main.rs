@@ -208,10 +208,7 @@ fn inject_remote_input(event_json: String) -> Result<bool, String> {
 
 #[cfg(windows)]
 mod windows_input {
-    mod proxy_tunnel;
-
-use proxy_tunnel::{ProxyManager, ProxyTunnelMessage};
-use serde_json::Value;
+    use serde_json::Value;
 
     const SM_CXSCREEN: i32 = 0;
     const SM_CYSCREEN: i32 = 1;
