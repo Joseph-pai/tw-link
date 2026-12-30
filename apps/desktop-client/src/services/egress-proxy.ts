@@ -139,3 +139,32 @@ export function formatDeviceDateTime(isoString: string | null | undefined): stri
     hour12: false,
   });
 }
+
+export function isDeviceActuallyOnline(
+  presence: "ONLINE" | "OFFLINE" | undefined,
+  lastSeenAt: string | null | undefined,
+  nowMs = Date.now(),
+  maxAgeMs = 30_000
+): boolean {
+  if (presence !== "ONLINE" || !lastSeenAt) return false;
+  const ms = Date.parse(lastSeenAt);
+  if (!Number.isFinite(ms)) return false;
+  return nowMs - ms < maxAgeMs;
+}
+
+export function formatHeartbeatAge(
+  lastSeenAt: string | null | undefined,
+  nowMs = Date.now()
+): string {
+  if (!lastSeenAt) return "無紀錄";
+  const ms = Date.parse(lastSeenAt);
+  if (!Number.isFinite(ms)) return "無紀錄";
+  const sec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (sec < 60) return `${sec} 秒前`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} 分鐘前`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} 小時 ${min % 60} 分鐘前`;
+  const day = Math.floor(hr / 24);
+  return `${day} 天 ${hr % 24} 小時前`;
+}

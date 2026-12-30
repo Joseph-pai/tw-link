@@ -38,14 +38,20 @@ function getPool(): Pool {
 }
 
 function mapDeviceSummary(row: Record<string, unknown>): DeviceSummary {
+  const lastSeenIso = new Date(String(row.last_seen_at)).toISOString();
+  const lastSeenMs = Date.parse(lastSeenIso);
+  // Treat device as OFFLINE when no heartbeat arrived in the last 30s (e.g. powered off).
+  const isFresh = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 30_000;
+  const effectivePresence: "ONLINE" | "OFFLINE" =
+    row.presence === "ONLINE" && isFresh ? "ONLINE" : "OFFLINE";
   return {
     device_id: String(row.id),
     device_name: String(row.device_name),
     platform: row.platform as PlatformKind,
     app_version: String(row.app_version),
     role: row.role as DeviceRole,
-    presence: row.presence as "ONLINE" | "OFFLINE",
-    last_seen_at: new Date(String(row.last_seen_at)).toISOString(),
+    presence: effectivePresence,
+    last_seen_at: lastSeenIso,
     revoked_at: row.revoked_at ? new Date(String(row.revoked_at)).toISOString() : null,
   };
 }

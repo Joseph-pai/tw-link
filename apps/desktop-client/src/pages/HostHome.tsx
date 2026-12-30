@@ -1,4 +1,8 @@
 import type { Messages } from "../i18n/messages";
+import {
+  formatDeviceDateTime,
+  isDeviceActuallyOnline,
+} from "../services/egress-proxy";
 import { summarizeHostControlStatus } from "../state/app-state";
 import type { DesktopAppState } from "../state/app-state";
 
@@ -13,6 +17,8 @@ interface HostHomeProps {
   onAcceptPairing: () => void;
   onRejectPairing: () => void;
   onAbortAll: () => void;
+  onTestConnection?: () => void;
+  testingConnection?: boolean;
   onUnbind: () => void;
   onRevoke: () => void;
 }
@@ -28,11 +34,14 @@ export function HostHome({
   onAcceptPairing,
   onRejectPairing,
   onAbortAll,
+  onTestConnection,
+  testingConnection = false,
   onUnbind,
   onRevoke,
 }: HostHomeProps) {
   const pairing = state.currentPairing;
   const peer = state.peerDevice;
+  const peerOffline = !isDeviceActuallyOnline(peer?.presence, peer?.last_seen_at);
   const controlSummary = summarizeHostControlStatus(
     state.activeSessions,
     sharingScreen
@@ -113,21 +122,33 @@ export function HostHome({
             >
               <div>
                 <strong>{peer?.device_name ?? pairing.controller_device_id}</strong>{" "}
-                —{" "}
-                {peer?.presence === "OFFLINE"
-                  ? t.peerOfflineWaiting
-                  : t.statusOnline}
+                <span className="tw-muted" style={{ fontSize: 12 }}>
+                  {formatDeviceDateTime(peer?.last_seen_at ?? pairing.activated_at ?? pairing.created_at)}
+                </span>{" "}
+                — {peerOffline ? t.peerOfflineWaiting : t.statusOnline}
                 <div className="tw-muted" style={{ fontSize: 12, marginTop: 4 }}>
                   目前狀態：{controlSummary.labelZh}
                 </div>
               </div>
-              <button
-                type="button"
-                className="tw-btn tw-btn-danger"
-                onClick={onUnbind}
-              >
-                {t.unbindButton}
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {onTestConnection && (
+                  <button
+                    type="button"
+                    className="tw-btn"
+                    disabled={testingConnection}
+                    onClick={onTestConnection}
+                  >
+                    {testingConnection ? "測試中..." : "連線測試"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="tw-btn tw-btn-danger"
+                  onClick={onUnbind}
+                >
+                  {t.unbindButton}
+                </button>
+              </div>
             </div>
 
             <div

@@ -54,10 +54,11 @@
 - [x] **T-20k 修復大型台灣網站 `Connection reset by peer` 與更換 `icon/TW-Link.png` 圖標（v0.7.5）**：分塊降至 `8 KB`（SCTP 安全範圍）、加入每連線嚴格 FIFO 佇列與 `bufferedAmount` 背壓控制、台北端優先 IPv4 與多 IP 重試、改用優雅 `Shutdown::Write`、補齊 `[PROXY]` Log；套用最新 `icon/TW-Link.png`；**已實測 `curl` 透過 `127.0.0.1:10808` 連通 `api.ipify.org`、`www.pchome.com.tw`（`200 OK`）、`www.gamer.com.tw`（`HTTP/2 200 · TPE`）**
 - [x] **T-20l 根治雙重 `WebRtcPollingBridge` 造成 Chrome 零回應與佇列丟包（v0.7.6）**：新增 `activeBridgeRef` / `replaceActiveBridge` 確保單一裝置同時只有一個有效橋接（解決台北端重複回傳 Answer 與 `drain_host_tx` 綁錯橋接）；`proxy_tunnel.rs` 佇列滿改背壓等待不再丟包；連線中停用按鈕防止連點；補齊 `[HOST] 送出 tcp_opened` Log
 - [x] **T-20m 根治代理與 720p 視訊搶頻寬造成 10–18s 阻塞逾時（v0.7.7）**：由雙端 `v0.7.6` Log 確認台北端 50ms 即連通目標網站，但因 `GATEWAY` 仍帶 `hasVideo=true` 同時傳送 30fps 桌面視訊導致 TURN 塞車逾時（Chrome `net_error -100`）；`GATEWAY` 改回 `dataChannelOnly: true`（受 `offer_id` 與 `offerHasVideo` 保護），並讓控制封包優先於 `tcp_data` 送出、背壓降至 `128 KB`
+- [x] **T-20n 修正關機仍顯示線上、新增雙端「連線測試」按鈕與獨立 Chrome 指令（v0.7.8）**：前後端統一以 30 秒心跳判斷實際在線狀態；主控端／受控端「手動解綁」旁皆新增「連線測試」（顯示對方即時狀態、最後心跳時間、WebRTC / DataChannel 狀態並寫入 Log）；新增一鍵複製獨立 Chrome 代理啟動指令避免劫持 TaiwanLink
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.7` Chrome 開啟 `www.gamer.com.tw` / `www.pchome.com.tw` / `tw.yahoo.com`
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.8` 連線測試按鈕、離線狀態顯示與獨立 Chrome 代理開啟台灣網站
 
 ## 待辦項目（BACKLOG）
 

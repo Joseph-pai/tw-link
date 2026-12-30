@@ -2,6 +2,17 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.8] - 2026-12-30
+
+### Added & Fixed
+- **Live presence accuracy (powered-off devices no longer appear online)**:
+  - `pg-repository.ts` `mapDeviceSummary()` now computes effective `presence` using the 30-second heartbeat freshness window instead of trusting a stale DB column.
+  - Added `isDeviceActuallyOnline()` and `formatHeartbeatAge()` in `egress-proxy.ts` and applied them in both `ControllerHome.tsx` and `HostHome.tsx`.
+- **New 「連線測試」 button next to 「手動解綁」 on both ends**:
+  - Queries live server heartbeat age for the paired peer and combines it with current WebRTC / DataChannel state in a clear notice and `[HEARTBEAT]` log entry.
+- **Recommended standalone Chrome proxy command**: Added a one-click **「複製 Chrome 啟動指令」** button in `NetworkDiagnosticsPage.tsx` so users don't have to modify macOS system proxy (which intercepts TaiwanLink itself unless bypass hosts are set).
+- **Version bump**: Updated workspace version and UI badge to `v0.7.8`.
+
 ## [v0.7.7] - 2026-12-29
 
 ### Fixed & Optimized

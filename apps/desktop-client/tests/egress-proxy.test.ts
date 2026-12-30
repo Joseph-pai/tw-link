@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   extractExitIpFromResponse,
   formatDeviceDateTime,
+  formatHeartbeatAge,
+  isDeviceActuallyOnline,
   isProxyHttpRequest,
   isProxyHttpResponse,
   isProxyTunnelPacket,
@@ -82,5 +84,16 @@ describe("WebRTC DataChannel egress proxy helpers", () => {
     assert.ok(label.includes("12"));
     assert.ok(label.includes("28"));
     assert.equal(formatDeviceDateTime(null), "未知時間");
+  });
+
+  it("treats stale ONLINE records as offline and formats heartbeat age", () => {
+    const now = Date.UTC(2026, 11, 30, 6, 0, 0);
+    const fresh = new Date(now - 5_000).toISOString();
+    const stale = new Date(now - 3600_000).toISOString();
+    assert.equal(isDeviceActuallyOnline("ONLINE", fresh, now), true);
+    assert.equal(isDeviceActuallyOnline("ONLINE", stale, now), false);
+    assert.equal(isDeviceActuallyOnline("OFFLINE", fresh, now), false);
+    assert.equal(formatHeartbeatAge(fresh, now), "5 秒前");
+    assert.equal(formatHeartbeatAge(stale, now), "1 小時 0 分鐘前");
   });
 });

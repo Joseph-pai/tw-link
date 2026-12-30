@@ -16,6 +16,8 @@ import { connLogger } from "./services/connection-logger";
 import { ControlPlaneApiClient } from "./services/api-client";
 import {
   extractExitIpFromResponse,
+  formatHeartbeatAge,
+  isDeviceActuallyOnline,
   isProxyHttpRequest,
   isProxyHttpResponse,
   isProxyTunnelPacket,
@@ -148,6 +150,7 @@ export function App() {
   const [proxyBusy, setProxyBusy] = useState(false);
   const [localProxyPort, setLocalProxyPort] = useState(10808);
   const [localProxyRunning, setLocalProxyRunning] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
   // Default to "all" so direct P2P and TURN relay race together (matches working Remote Desktop).
   const [forceRelayMode, setForceRelayMode] = useState(false);
   const [gatewayConfig, setGatewayConfig] = useState(() => buildFullTunnelConfig());
@@ -987,6 +990,66 @@ export function App() {
     localShareStream,
   ]);
 
+  const handleTestPeerConnection = async () => {
+    if (!serverUrl || !accessToken || !state.localDevice || !state.currentPairing) {
+      return;
+    }
+    setTestingConnection(true);
+    setErrorNotice(null);
+    try {
+      const res = await fetch(`${serverUrl}/api/devices`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        throw new Error(`無法聯繫信令伺服器 (HTTP ${res.status})`);
+      }
+      const allDevices = (await res.json()) as Array<{
+        device_id: string;
+        device_name: string;
+        platform: "windows" | "macos";
+        app_version: string;
+        role: "UNASSIGNED" | "CONTROLLER" | "HOST";
+        presence: "ONLINE" | "OFFLINE";
+        last_seen_at: string;
+        revoked_at: string | null;
+      }>;
+      const peerId =
+        state.currentPairing.controller_device_id === state.localDevice.deviceId
+          ? state.currentPairing.host_device_id
+          : state.currentPairing.controller_device_id;
+      const freshPeer = allDevices.find((d) => d.device_id === peerId) ?? null;
+      if (freshPeer) {
+        setState((prev) => ({ ...prev, peerDevice: freshPeer }));
+      }
+      const online = isDeviceActuallyOnline(
+        freshPeer?.presence,
+        freshPeer?.last_seen_at
+      );
+      const ageLabel = formatHeartbeatAge(freshPeer?.last_seen_at);
+      const peerLabel = freshPeer?.device_name ?? peerId;
+      const dcLabel = dataChannelState ?? "closed";
+      const rtcLabel = rtcConnectionState ?? "未連線";
+      const msg = online
+        ? `連線測試結果：${peerLabel} 目前【線上】（最後心跳 ${ageLabel}）· WebRTC：${rtcLabel} · DataChannel：${dcLabel}`
+        : `連線測試結果：${peerLabel} 目前【離線】（最後心跳 ${ageLabel}，可能已關機或未開啟程式）· WebRTC：${rtcLabel} · DataChannel：${dcLabel}`;
+      connLogger.info("HEARTBEAT", msg);
+      if (online) {
+        setStatusNotice(msg);
+      } else {
+        setErrorNotice(msg);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? `連線測試失敗：${err.message}`
+          : "連線測試失敗（請確認網路與系統代理忽略名單）";
+      connLogger.error("HEARTBEAT", msg, err);
+      setErrorNotice(msg);
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
   const handleLogout = () => {
     stopAllRtcAndShare();
     localStorage.removeItem(STORAGE_KEYS.accessToken);
@@ -1014,7 +1077,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.7
+                v0.7.8
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1177,6 +1240,8 @@ export function App() {
                       setErrorNotice(err instanceof Error ? err.message : "移除失敗")
                     );
                 }}
+                onTestConnection={() => void handleTestPeerConnection()}
+                testingConnection={testingConnection}
                 onUnbind={() => {
                   if (!api || !state.localDevice || !state.currentPairing) return;
                   void api
@@ -1282,6 +1347,8 @@ export function App() {
                   setState((prev) => applyHostAbortAll(prev));
                   setStatusNotice("已一鍵中止所有遠端控制工作階段");
                 }}
+                onTestConnection={() => void handleTestPeerConnection()}
+                testingConnection={testingConnection}
                 onUnbind={() => {
                   if (!api || !state.localDevice || !state.currentPairing) return;
                   void api
@@ -1376,7 +1443,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.7",
+              appVersion: "v0.7.8",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

@@ -1,5 +1,8 @@
 import type { Messages } from "../i18n/messages";
-import { formatDeviceDateTime } from "../services/egress-proxy";
+import {
+  formatDeviceDateTime,
+  isDeviceActuallyOnline,
+} from "../services/egress-proxy";
 import type { DesktopAppState } from "../state/app-state";
 import type { SessionMode } from "../../../../packages/protocol/src/types";
 
@@ -9,6 +12,8 @@ interface ControllerHomeProps {
   onRequestPairing: (hostDeviceId: string) => void;
   onRemoveHost?: (hostDeviceId: string) => void;
   onUnbind: () => void;
+  onTestConnection?: () => void;
+  testingConnection?: boolean;
   onConnect: (mode: SessionMode) => void;
   onDisconnect: () => void;
 }
@@ -19,12 +24,14 @@ export function ControllerHome({
   onRequestPairing,
   onRemoveHost,
   onUnbind,
+  onTestConnection,
+  testingConnection = false,
   onConnect,
   onDisconnect,
 }: ControllerHomeProps) {
   const pairing = state.currentPairing;
   const peer = state.peerDevice;
-  const peerOffline = peer?.presence === "OFFLINE";
+  const peerOffline = !isDeviceActuallyOnline(peer?.presence, peer?.last_seen_at);
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -51,17 +58,29 @@ export function ControllerHome({
               </span>{" "}
               — {peerOffline ? t.peerOfflineWaiting : t.statusOnline}
             </div>
-            <button
-              type="button"
-              className="tw-btn tw-btn-danger"
-              onClick={() => {
-                if (!peerOffline || window.confirm(t.unbindConfirmOffline)) {
-                  onUnbind();
-                }
-              }}
-            >
-              {t.unbindButton}
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {onTestConnection && (
+                <button
+                  type="button"
+                  className="tw-btn"
+                  disabled={testingConnection}
+                  onClick={onTestConnection}
+                >
+                  {testingConnection ? "測試中..." : "連線測試"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="tw-btn tw-btn-danger"
+                onClick={() => {
+                  if (!peerOffline || window.confirm(t.unbindConfirmOffline)) {
+                    onUnbind();
+                  }
+                }}
+              >
+                {t.unbindButton}
+              </button>
+            </div>
           </div>
           {pairing.status === "PENDING" && <p>{t.pairingPendingController}</p>}
 
@@ -109,11 +128,10 @@ export function ControllerHome({
           ) : (
             <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 8 }}>
               {state.availableHosts.map((host) => {
-                const lastSeenMs = Date.parse(host.last_seen_at);
-                const isActuallyOnline =
-                  host.presence === "ONLINE" &&
-                  Number.isFinite(lastSeenMs) &&
-                  Date.now() - lastSeenMs < 30_000;
+                const isActuallyOnline = isDeviceActuallyOnline(
+                  host.presence,
+                  host.last_seen_at
+                );
                 const lastSeenLabel = formatDeviceDateTime(host.last_seen_at);
 
                 return (

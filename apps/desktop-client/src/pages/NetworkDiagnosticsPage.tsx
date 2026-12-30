@@ -394,8 +394,22 @@ export function NetworkDiagnosticsPage({
             </div>
             <div style={{ fontSize: 12, color: "#24292f", lineHeight: 1.55 }}>
               <div>
-                • <strong>macOS 系統代理（必設忽略名單）</strong>：系統設定 → 網路 → 詳細資料 → 代理 → 勾選「網頁代理 (HTTP)」與「安全網頁代理 (HTTPS)」，位址填 <code>127.0.0.1</code>、連接埠填 <code>{localProxyPort}</code>；<strong>下方「忽略這些主機與網域」務必填入</strong>：
-                <code>localhost, 127.0.0.1, *.netlify.app, *.metered.ca</code>
+                • <strong>推薦：獨立 Chrome（不影響 macOS 系統與 TaiwanLink 連線）</strong>
+                <button
+                  type="button"
+                  className="tw-btn"
+                  style={{ marginLeft: 8, padding: "2px 8px", fontSize: 11 }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(
+                      `/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --proxy-server="http://127.0.0.1:${localProxyPort}" --user-data-dir=/tmp/twlink-chrome https://www.gamer.com.tw`
+                    );
+                  }}
+                >
+                  複製 Chrome 啟動指令
+                </button>
+              </div>
+              <div>
+                • <strong>若使用 macOS 系統代理（務必先設忽略名單，否則 TaiwanLink 本身會斷線看不到台北端）</strong>：位址填 <code>127.0.0.1</code>、連接埠填 <code>{localProxyPort}</code>；忽略名單填 <code>localhost, 127.0.0.1, *.netlify.app, *.metered.ca</code>
                 <button
                   type="button"
                   className="tw-btn"
