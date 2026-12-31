@@ -12,6 +12,7 @@ import { ServerConfigBar } from "./pages/ServerConfigBar";
 import { SetupDependenciesPanel } from "./pages/SetupDependenciesPanel";
 import { SetupWizard } from "./pages/SetupWizard";
 import type { AuthMode } from "./pages/SetupWizard";
+import { startBackgroundInterval } from "./services/background-timer";
 import { connLogger } from "./services/connection-logger";
 import { ControlPlaneApiClient } from "./services/api-client";
 import {
@@ -283,10 +284,10 @@ export function App() {
     };
 
     void sync();
-    const timer = window.setInterval(() => void sync(), 3000);
+    const stopSyncTimer = startBackgroundInterval(() => void sync(), 3000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stopSyncTimer();
     };
   }, [api, accessToken, serverUrl, state.localDevice?.deviceId, state.localDevice?.role]);
 
@@ -556,7 +557,7 @@ export function App() {
     let inFlight = false;
     let pendingTx: Array<Record<string, unknown>> = [];
 
-    const timer = window.setInterval(() => {
+    const stopTimer = startBackgroundInterval(() => {
       if (stopped || inFlight || !rtcBridge.isDataChannelOpen()) return;
       if (rtcBridge.getDataChannelBufferedAmount() > 512_000) return;
 
@@ -620,7 +621,7 @@ export function App() {
 
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      stopTimer();
     };
   }, [rtcBridge, state.localDevice?.role]);
 
@@ -1308,7 +1309,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.11
+                v0.7.12
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1677,7 +1678,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.11",
+              appVersion: "v0.7.12",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

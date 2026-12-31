@@ -409,6 +409,22 @@ fn host_tcp_close(state: tauri::State<'_, ProxyManager>, id: String) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    {
+        // Prevent WebView2 from throttling timers, WebRTC, or getDisplayMedia
+        // when the Taipei host window is minimized or occluded by other apps.
+        const ANTI_THROTTLE_FLAGS: &str = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+        let current = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+        if !current.contains("disable-background-timer-throttling") {
+            let next = if current.trim().is_empty() {
+                ANTI_THROTTLE_FLAGS.to_string()
+            } else {
+                format!("{} {}", current.trim(), ANTI_THROTTLE_FLAGS)
+            };
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next);
+        }
+    }
+
     tauri::Builder::default()
         .manage(ProxyManager::default())
         .invoke_handler(tauri::generate_handler![

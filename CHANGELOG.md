@@ -2,6 +2,14 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.12] - 2026-12-31
+
+### Added & Improved
+- **Background / minimized window resilience on both Windows and macOS**:
+  - `apps/desktop-client/src-tauri/src/main.rs`: sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` on Windows with `--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows` so WebView2 keeps WebRTC, timers, and `getDisplayMedia` running smoothly when minimized or occluded.
+  - Added `apps/desktop-client/src/services/background-timer.ts` (`startBackgroundInterval` backed by an inline Web Worker with graceful `setInterval` fallback) and wired it into both the 3s heartbeat sync and the 15ms proxy drain loop in `App.tsx`.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.12`.
+
 ## [v0.7.11] - 2026-12-31
 
 ### Fixed
