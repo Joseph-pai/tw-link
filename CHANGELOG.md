@@ -2,6 +2,16 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.9] - 2026-12-31
+
+### Added & Fixed
+- **Unattended host auto-restart on WebRTC / DataChannel errors**:
+  - When the Taipei host hits `DataChannel 發生錯誤`, `iceConnectionState=failed`, `connectionState=failed`, or stays `disconnected` for over 12s, it now automatically schedules an exponential-backoff rebuild (3s → 6s → 12s → 24s, capped at 30s) via `scheduleHostAutoRestart` / `restartHostBridge`.
+  - Preserves the live `localShareStream` (no screen-picker popup needed while unattended) and logs every trigger, attempt number, delay, and recovery confirmation into the downloadable `.txt` diagnostic log (`connLogger`).
+  - Improved `DataChannel.onerror` logging to extract `event.error.message` / `errorDetail` instead of `[object RTCErrorEvent]`.
+- **Docs**: Added `VPS_GUIDE.md` and `TAIPEI_HOST_REQUIREMENTS.md`.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.9`.
+
 ## [v0.7.8] - 2026-12-30
 
 ### Added & Fixed

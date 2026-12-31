@@ -55,10 +55,11 @@
 - [x] **T-20l 根治雙重 `WebRtcPollingBridge` 造成 Chrome 零回應與佇列丟包（v0.7.6）**：新增 `activeBridgeRef` / `replaceActiveBridge` 確保單一裝置同時只有一個有效橋接（解決台北端重複回傳 Answer 與 `drain_host_tx` 綁錯橋接）；`proxy_tunnel.rs` 佇列滿改背壓等待不再丟包；連線中停用按鈕防止連點；補齊 `[HOST] 送出 tcp_opened` Log
 - [x] **T-20m 根治代理與 720p 視訊搶頻寬造成 10–18s 阻塞逾時（v0.7.7）**：由雙端 `v0.7.6` Log 確認台北端 50ms 即連通目標網站，但因 `GATEWAY` 仍帶 `hasVideo=true` 同時傳送 30fps 桌面視訊導致 TURN 塞車逾時（Chrome `net_error -100`）；`GATEWAY` 改回 `dataChannelOnly: true`（受 `offer_id` 與 `offerHasVideo` 保護），並讓控制封包優先於 `tcp_data` 送出、背壓降至 `128 KB`
 - [x] **T-20n 修正關機仍顯示線上、新增雙端「連線測試」按鈕與獨立 Chrome 指令（v0.7.8）**：前後端統一以 30 秒心跳判斷實際在線狀態；主控端／受控端「手動解綁」旁皆新增「連線測試」（顯示對方即時狀態、最後心跳時間、WebRTC / DataChannel 狀態並寫入 Log）；新增一鍵複製獨立 Chrome 代理啟動指令避免劫持 TaiwanLink
+- [x] **T-20o 受控端異常自動重啟與完整 Log 紀錄（v0.7.9）**：台北受控端偵測到 `DataChannel` 錯誤、`ICE/connection failed` 或 `disconnected` 超過 12 秒時，自動退避重啟 `WebRtcPollingBridge`（保留既有桌面分享串流，免重新彈窗選螢幕），並將觸發原因、重試次數與恢復結果寫入可下載 Log；新增 `VPS_GUIDE.md` 與 `TAIPEI_HOST_REQUIREMENTS.md`
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.8` 連線測試按鈕、離線狀態顯示與獨立 Chrome 代理開啟台灣網站
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.9` 受控端自動重啟恢復、或採購 VPS 後推進方案 B（WireGuard 全系統 VPN）
 
 ## 待辦項目（BACKLOG）
 

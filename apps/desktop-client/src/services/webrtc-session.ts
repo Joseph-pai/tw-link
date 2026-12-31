@@ -239,6 +239,9 @@ export class WebRtcPollingBridge {
       if (this.closed || this.pc !== pc) return;
       connLogger.info("WEBRTC", `iceConnectionState → ${pc.iceConnectionState}`);
       this.emitDiagnostics();
+      if (pc.iceConnectionState === "failed") {
+        this.recordError("WEBRTC", "ICE 連線失敗 (iceConnectionState=failed)");
+      }
     };
 
     pc.onsignalingstatechange = () => {
@@ -328,7 +331,10 @@ export class WebRtcPollingBridge {
     };
     channel.onerror = (event) => {
       if (this.closed || this.dataChannel !== channel) return;
-      this.recordError("DATACHANNEL", "DataChannel 發生錯誤", String(event));
+      const errObj = (event as unknown as { error?: { message?: string; errorDetail?: string } })?.error;
+      const detail =
+        errObj?.message || errObj?.errorDetail || String(event);
+      this.recordError("DATACHANNEL", "DataChannel 發生錯誤", detail);
     };
     channel.onmessage = (event) => {
       if (this.closed || this.dataChannel !== channel) return;

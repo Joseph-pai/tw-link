@@ -129,6 +129,10 @@ export function App() {
   const autoStartedGatewaySessionRef = useRef<string | null>(null);
   const streamChainsRef = useRef<Map<string, Promise<void>>>(new Map());
   const activeBridgeRef = useRef<WebRtcPollingBridge | null>(null);
+  const hostRestartTimerRef = useRef<number | null>(null);
+  const hostDisconnectTimerRef = useRef<number | null>(null);
+  const hostRestartAttemptsRef = useRef<number>(0);
+  const localShareStreamRef = useRef<MediaStream | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -614,6 +618,17 @@ export function App() {
     }
   }, [localProxyRunning, dataChannelState]);
 
+  const clearHostRecoveryTimers = () => {
+    if (hostRestartTimerRef.current !== null) {
+      window.clearTimeout(hostRestartTimerRef.current);
+      hostRestartTimerRef.current = null;
+    }
+    if (hostDisconnectTimerRef.current !== null) {
+      window.clearTimeout(hostDisconnectTimerRef.current);
+      hostDisconnectTimerRef.current = null;
+    }
+  };
+
   const replaceActiveBridge = (next: WebRtcPollingBridge | null) => {
     const prev = activeBridgeRef.current;
     if (prev && prev !== next) {
@@ -624,6 +639,8 @@ export function App() {
   };
 
   const stopAllRtcAndShare = () => {
+    clearHostRecoveryTimers();
+    hostRestartAttemptsRef.current = 0;
     stopLocalProxySafe();
     replaceActiveBridge(null);
     rtcBridge?.close();
@@ -631,12 +648,146 @@ export function App() {
     setRtcConnectionState(null);
     setDataChannelState(null);
     setRtcDiagnostics(null);
-    if (localShareStream) {
-      for (const track of localShareStream.getTracks()) {
+    const activeShare = localShareStreamRef.current ?? localShareStream;
+    if (activeShare) {
+      for (const track of activeShare.getTracks()) {
         track.stop();
       }
+      localShareStreamRef.current = null;
       setLocalShareStream(null);
     }
+  };
+
+  const fetchHostIceServers = async (pairingId: string, deviceId: string) => {
+    if (!serverUrl || !accessToken) return DEFAULT_STUN_ICE_SERVERS;
+    const iceRes = await fetch(
+      `${serverUrl}/api/ice-servers?pairing_id=${encodeURIComponent(
+        pairingId
+      )}&device_id=${encodeURIComponent(deviceId)}`,
+      { headers: { authorization: `Bearer ${accessToken}` } }
+    ).catch((err) => {
+      connLogger.warn("HOST", "取得 ICE/TURN 設定失敗，改用預設 STUN", err);
+      return null;
+    });
+    if (iceRes && iceRes.ok) {
+      const iceData = (await iceRes.json()) as {
+        ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS;
+      };
+      if (iceData.ice_servers && iceData.ice_servers.length > 0) {
+        return iceData.ice_servers;
+      }
+    }
+    return DEFAULT_STUN_ICE_SERVERS;
+  };
+
+  const restartHostBridge = async (reason: string) => {
+    if (
+      state.localDevice?.role !== "HOST" ||
+      state.currentPairing?.status !== "ACTIVE" ||
+      !serverUrl ||
+      !accessToken
+    ) {
+      return;
+    }
+    const pairing = state.currentPairing;
+    const localDev = state.localDevice;
+    const existingStream = localShareStreamRef.current;
+    const hasLiveVideo = Boolean(
+      existingStream &&
+        existingStream.getVideoTracks().some((t) => t.readyState === "live")
+    );
+
+    connLogger.warn(
+      "HOST",
+      `受控端開始自動重建 WebRTC 橋接（原因：${reason}，沿用既有視訊=${hasLiveVideo}）`
+    );
+    setStatusNotice(`偵測到連線異常（${reason}），受控端正在自動重啟連線...`);
+
+    const iceServers = await fetchHostIceServers(pairing.id, localDev.deviceId);
+    const signaling = new PollingSignalingClient({
+      baseUrl: serverUrl,
+      getToken: () => accessToken,
+      pollIntervalMs: 2000,
+    });
+    const bridge = new WebRtcPollingBridge({
+      signaling,
+      pairingId: pairing.id,
+      localDeviceId: localDev.deviceId,
+      peerDeviceId: pairing.controller_device_id,
+      iceServers,
+      onConnectionState: (connState) => {
+        setRtcConnectionState(connState);
+        if (connState === "connected") {
+          clearHostRecoveryTimers();
+          hostRestartAttemptsRef.current = 0;
+        } else if (connState === "failed") {
+          scheduleHostAutoRestart("connectionState=failed");
+        } else if (connState === "disconnected") {
+          if (hostDisconnectTimerRef.current === null) {
+            hostDisconnectTimerRef.current = window.setTimeout(() => {
+              hostDisconnectTimerRef.current = null;
+              scheduleHostAutoRestart("disconnected 超過 12 秒");
+            }, 12_000);
+          }
+        }
+      },
+      onDataChannelState: (dcState) => {
+        setDataChannelState(dcState);
+        if (dcState === "open") {
+          clearHostRecoveryTimers();
+          hostRestartAttemptsRef.current = 0;
+          setErrorNotice(null);
+        }
+      },
+      onDiagnostics: (diag) => setRtcDiagnostics(diag),
+      onSignalError: (msg) => {
+        setErrorNotice(`信令／WebRTC 錯誤：${msg}`);
+        if (msg.includes("DataChannel") || msg.includes("failed")) {
+          scheduleHostAutoRestart(msg);
+        }
+      },
+      onDataChannelMessage: (raw) => {
+        handleIncomingDataChannelMessage(raw, bridge);
+      },
+    });
+    if (hasLiveVideo && existingStream) {
+      bridge.addLocalMediaStream(existingStream);
+    }
+    bridge.startPolling();
+    replaceActiveBridge(bridge);
+    connLogger.info(
+      "HOST",
+      `受控端已自動重建 WebRTC 橋接並恢復監聽（保留既有桌面分享=${hasLiveVideo}）`
+    );
+    setStatusNotice(
+      hasLiveVideo
+        ? "受控端已自動重啟連線，繼續等待上海端重新連入桌面..."
+        : "受控端已自動重啟無頭代理監聽，等待上海端連線..."
+    );
+  };
+
+  const scheduleHostAutoRestart = (reason: string) => {
+    if (
+      state.localDevice?.role !== "HOST" ||
+      state.currentPairing?.status !== "ACTIVE"
+    ) {
+      return;
+    }
+    if (hostRestartTimerRef.current !== null) return;
+    const attempt = hostRestartAttemptsRef.current + 1;
+    hostRestartAttemptsRef.current = attempt;
+    const delayMs = Math.min(30_000, 3_000 * Math.pow(2, Math.min(attempt - 1, 3)));
+    connLogger.warn(
+      "HOST",
+      `受控端連線異常，排程自動重啟（原因：${reason}，第 ${attempt} 次重試，${delayMs / 1000} 秒後執行）`
+    );
+    setErrorNotice(
+      `受控端連線異常（${reason}），將於 ${delayMs / 1000} 秒後自動重啟連線（第 ${attempt} 次）`
+    );
+    hostRestartTimerRef.current = window.setTimeout(() => {
+      hostRestartTimerRef.current = null;
+      void restartHostBridge(reason);
+    }, delayMs);
   };
 
   const handleStartHostScreenShare = async () => {
@@ -655,26 +806,13 @@ export function App() {
         `已取得螢幕分享串流 (tracks=${stream.getTracks().length})`
       );
       stopAllRtcAndShare();
+      localShareStreamRef.current = stream;
       setLocalShareStream(stream);
 
-      const iceRes = await fetch(
-        `${serverUrl}/api/ice-servers?pairing_id=${encodeURIComponent(
-          state.currentPairing.id
-        )}&device_id=${encodeURIComponent(state.localDevice.deviceId)}`,
-        { headers: { authorization: `Bearer ${accessToken}` } }
-      ).catch((err) => {
-        connLogger.warn("HOST", "取得 ICE/TURN 設定失敗，改用預設 STUN", err);
-        return null;
-      });
-      let iceServers = DEFAULT_STUN_ICE_SERVERS;
-      if (iceRes && iceRes.ok) {
-        const iceData = (await iceRes.json()) as {
-          ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS;
-        };
-        if (iceData.ice_servers && iceData.ice_servers.length > 0) {
-          iceServers = iceData.ice_servers;
-        }
-      }
+      const iceServers = await fetchHostIceServers(
+        state.currentPairing.id,
+        state.localDevice.deviceId
+      );
 
       const signaling = new PollingSignalingClient({
         baseUrl: serverUrl,
@@ -687,10 +825,37 @@ export function App() {
         localDeviceId: state.localDevice.deviceId,
         peerDeviceId: state.currentPairing.controller_device_id,
         iceServers,
-        onConnectionState: (connState) => setRtcConnectionState(connState),
-        onDataChannelState: (dcState) => setDataChannelState(dcState),
+        onConnectionState: (connState) => {
+          setRtcConnectionState(connState);
+          if (connState === "connected") {
+            clearHostRecoveryTimers();
+            hostRestartAttemptsRef.current = 0;
+          } else if (connState === "failed") {
+            scheduleHostAutoRestart("connectionState=failed");
+          } else if (connState === "disconnected") {
+            if (hostDisconnectTimerRef.current === null) {
+              hostDisconnectTimerRef.current = window.setTimeout(() => {
+                hostDisconnectTimerRef.current = null;
+                scheduleHostAutoRestart("disconnected 超過 12 秒");
+              }, 12_000);
+            }
+          }
+        },
+        onDataChannelState: (dcState) => {
+          setDataChannelState(dcState);
+          if (dcState === "open") {
+            clearHostRecoveryTimers();
+            hostRestartAttemptsRef.current = 0;
+            setErrorNotice(null);
+          }
+        },
         onDiagnostics: (diag) => setRtcDiagnostics(diag),
-        onSignalError: (msg) => setErrorNotice(`信令／WebRTC 錯誤：${msg}`),
+        onSignalError: (msg) => {
+          setErrorNotice(`信令／WebRTC 錯誤：${msg}`);
+          if (msg.includes("DataChannel") || msg.includes("failed")) {
+            scheduleHostAutoRestart(msg);
+          }
+        },
         onDataChannelMessage: (raw) => {
           handleIncomingDataChannelMessage(raw, bridge);
         },
@@ -914,21 +1079,7 @@ export function App() {
     const pairing = state.currentPairing;
     const localDev = state.localDevice;
     void (async () => {
-      const iceRes = await fetch(
-        `${serverUrl}/api/ice-servers?pairing_id=${encodeURIComponent(
-          pairing.id
-        )}&device_id=${encodeURIComponent(localDev.deviceId)}`,
-        { headers: { authorization: `Bearer ${accessToken}` } }
-      ).catch(() => null);
-      let iceServers = DEFAULT_STUN_ICE_SERVERS;
-      if (iceRes && iceRes.ok) {
-        const iceData = (await iceRes.json()) as {
-          ice_servers?: typeof DEFAULT_STUN_ICE_SERVERS;
-        };
-        if (iceData.ice_servers && iceData.ice_servers.length > 0) {
-          iceServers = iceData.ice_servers;
-        }
-      }
+      const iceServers = await fetchHostIceServers(pairing.id, localDev.deviceId);
       const signaling = new PollingSignalingClient({
         baseUrl: serverUrl,
         getToken: () => accessToken,
@@ -940,10 +1091,37 @@ export function App() {
         localDeviceId: localDev.deviceId,
         peerDeviceId: pairing.controller_device_id,
         iceServers,
-        onConnectionState: (connState) => setRtcConnectionState(connState),
-        onDataChannelState: (dcState) => setDataChannelState(dcState),
+        onConnectionState: (connState) => {
+          setRtcConnectionState(connState);
+          if (connState === "connected") {
+            clearHostRecoveryTimers();
+            hostRestartAttemptsRef.current = 0;
+          } else if (connState === "failed") {
+            scheduleHostAutoRestart("connectionState=failed");
+          } else if (connState === "disconnected") {
+            if (hostDisconnectTimerRef.current === null) {
+              hostDisconnectTimerRef.current = window.setTimeout(() => {
+                hostDisconnectTimerRef.current = null;
+                scheduleHostAutoRestart("disconnected 超過 12 秒");
+              }, 12_000);
+            }
+          }
+        },
+        onDataChannelState: (dcState) => {
+          setDataChannelState(dcState);
+          if (dcState === "open") {
+            clearHostRecoveryTimers();
+            hostRestartAttemptsRef.current = 0;
+            setErrorNotice(null);
+          }
+        },
         onDiagnostics: (diag) => setRtcDiagnostics(diag),
-        onSignalError: (msg) => setErrorNotice(`信令／WebRTC 錯誤：${msg}`),
+        onSignalError: (msg) => {
+          setErrorNotice(`信令／WebRTC 錯誤：${msg}`);
+          if (msg.includes("DataChannel") || msg.includes("failed")) {
+            scheduleHostAutoRestart(msg);
+          }
+        },
         onDataChannelMessage: (raw) => {
           handleIncomingDataChannelMessage(raw, bridge);
         },
@@ -1077,7 +1255,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.8
+                v0.7.9
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1443,7 +1621,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.8",
+              appVersion: "v0.7.9",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,
