@@ -56,11 +56,12 @@
 - [x] **T-20m 根治代理與 720p 視訊搶頻寬造成 10–18s 阻塞逾時（v0.7.7）**：由雙端 `v0.7.6` Log 確認台北端 50ms 即連通目標網站，但因 `GATEWAY` 仍帶 `hasVideo=true` 同時傳送 30fps 桌面視訊導致 TURN 塞車逾時（Chrome `net_error -100`）；`GATEWAY` 改回 `dataChannelOnly: true`（受 `offer_id` 與 `offerHasVideo` 保護），並讓控制封包優先於 `tcp_data` 送出、背壓降至 `128 KB`
 - [x] **T-20n 修正關機仍顯示線上、新增雙端「連線測試」按鈕與獨立 Chrome 指令（v0.7.8）**：前後端統一以 30 秒心跳判斷實際在線狀態；主控端／受控端「手動解綁」旁皆新增「連線測試」（顯示對方即時狀態、最後心跳時間、WebRTC / DataChannel 狀態並寫入 Log）；新增一鍵複製獨立 Chrome 代理啟動指令避免劫持 TaiwanLink
 - [x] **T-20o 受控端異常自動重啟與完整 Log 紀錄（v0.7.9）**：台北受控端偵測到 `DataChannel` 錯誤、`ICE/connection failed` 或 `disconnected` 超過 12 秒時，自動退避重啟 `WebRtcPollingBridge`（保留既有桌面分享串流，免重新彈窗選螢幕），並將觸發原因、重試次數與恢復結果寫入可下載 Log；新增 `VPS_GUIDE.md` 與 `TAIPEI_HOST_REQUIREMENTS.md`
-- [x] **T-20p 根治舊配對殘留信令塞滿 `LIMIT 50` 造成卡死（v0.7.10）**：`unbindPairing` 清除該配對 `signaling_messages`、`enqueueSignal` 清理過期信令、`pollSignals` 支援 `pairing_id` 過濾並提升至 `LIMIT 200`；`restartHostBridge` 支援 `skipExisting` 跳過舊 Offer；`pairing.id` 變更自動重置舊橋接；`DESKTOP` 新增 15 秒未應答逾時提示
+- [x] **T-20p 根治舊配對殘留信令塞滿 `LIMIT 50` 造成卡死（v0.7.10）**：`unbindPairing` 清除該配對 `signaling_messages`、`enqueueSignal` 清理過期信令、`pollSignals` 支援 `pairing_id` 過濾並提升至 `LIMIT 200`；`restartHostBridge` 支援 `skipExisting` 跳過舊 Offer；`pairing.id` 變更自動重置舊橋接；`DESKTOP` 新增 15 秒未應答逾時提示；**已實測雙端 0 警告一次握手成功**
+- [x] **T-20q 修復 `DataChannel: open` 殘留狀態與重啟雙提示列（v0.7.11）**：`RemoteDesktopViewer.onDisconnect` 改用 `replaceActiveBridge(null)` 並完整清除 `dataChannelState` / `rtcDiagnostics` / 逾時計時器；受控端自動重啟完成後自動清除舊紅色錯誤橫幅
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.10`（Netlify 後端自動部署 + 雙端更新）遠端桌面與自動重啟恢復
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.11`（操作台北端時請將視窗置於背景而非最小化，避免 WebView2 休眠凍結視訊）
 
 ## 待辦項目（BACKLOG）
 

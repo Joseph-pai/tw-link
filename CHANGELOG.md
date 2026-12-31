@@ -2,6 +2,13 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.11] - 2026-12-31
+
+### Fixed
+- **Controller `WebRTC: 未連線 · DataChannel: open` stale state bug**: `RemoteDesktopViewer.onDisconnect` in `App.tsx` now properly cleans up via `replaceActiveBridge(null)`, clears `dataChannelState`, `rtcDiagnostics`, `remoteStream`, `desktopAnswerTimerRef`, and stops the local proxy instead of leaving stale `dataChannelState: "open"`.
+- **Host auto-restart UI cleanup**: `restartHostBridge()` now clears the previous red error banner once the bridge has restarted so the host doesn't show conflicting green and red notices.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.11`.
+
 ## [v0.7.10] - 2026-12-31
 
 ### Fixed

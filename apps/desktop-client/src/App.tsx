@@ -773,6 +773,7 @@ export function App() {
     }
     bridge.startPolling({ skipExisting: true });
     replaceActiveBridge(bridge);
+    setErrorNotice(null);
     connLogger.info(
       "HOST",
       `受控端已自動重建 WebRTC 橋接並恢復監聽（保留既有桌面分享=${hasLiveVideo}）`
@@ -1307,7 +1308,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.10
+                v0.7.11
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1622,10 +1623,13 @@ export function App() {
                     state.localDevice.deviceId
                   );
                 }
-                rtcBridge?.close();
-                setRtcBridge(null);
+                clearHostRecoveryTimers();
+                stopLocalProxySafe();
+                replaceActiveBridge(null);
                 setRemoteStream(null);
                 setRtcConnectionState(null);
+                setDataChannelState(null);
+                setRtcDiagnostics(null);
                 setDesktopSnapshot(createIdleDesktopViewer());
                 setActiveTab("HOME");
               }}
@@ -1673,7 +1677,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.10",
+              appVersion: "v0.7.11",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,
