@@ -189,105 +189,119 @@ export function App() {
     }
   };
 
-  // Live HTTP polling loop for Netlify mode: heartbeat, available hosts, current pairing.
+  // On-demand single-API sync (replaces aggressive 3s polling to save Netlify quota).
+  // - Uses merged POST /heartbeat (returns pairing, active_sessions, peer_device, available_hosts).
+  // - Host writes a low-frequency heartbeat every 2 minutes (120s).
+  // - Controller syncs on startup, tab switch to HOME, pairing/unbind, connect, or "連線測試".
+  // - Marks device OFFLINE on window close / logout.
+  const runHeartbeatSync = async (source = "manual") => {
+    if (!serverUrl || !accessToken || !state.localDevice) return null;
+    const localDevice = state.localDevice;
+    try {
+      const hb = await fetch(
+        `${serverUrl}/api/devices/${encodeURIComponent(localDevice.deviceId)}/heartbeat`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${accessToken}`,
+          },
+        }
+      );
+      if (!hb.ok) return null;
+      const hbData = (await hb.json()) as {
+        pairing: Pairing | null;
+        active_sessions?: Session[];
+        peer_device?: DesktopAppState["peerDevice"];
+        available_hosts?: DesktopAppState["availableHosts"];
+      };
+      const activeSessions = Array.isArray(hbData.active_sessions)
+        ? hbData.active_sessions
+        : [];
+      const peerDevice = hbData.peer_device ?? null;
+      const availableHosts = Array.isArray(hbData.available_hosts)
+        ? hbData.available_hosts
+        : [];
+
+      const nextPairingId = hbData.pairing?.id ?? null;
+      if (lastPairingIdRef.current !== null && lastPairingIdRef.current !== nextPairingId) {
+        connLogger.warn(
+          "SYSTEM",
+          `配對已變更 (${lastPairingIdRef.current.slice(0, 8)} → ${nextPairingId?.slice(0, 8) ?? "null"})，重置舊的 WebRTC 橋接`
+        );
+        stopAllRtcAndShare();
+        autoStartedDesktopSessionRef.current = null;
+        autoStartedGatewaySessionRef.current = null;
+      }
+      lastPairingIdRef.current = nextPairingId;
+
+      setState((prev) => {
+        if (
+          prev.currentPairing?.status === "PENDING" &&
+          hbData.pairing?.status === "ACTIVE"
+        ) {
+          setStatusNotice("配對成功！對方已同意連線，現在可啟動遠端桌面或網路出口。");
+        }
+        return {
+          ...prev,
+          currentPairing: hbData.pairing,
+          peerDevice: hbData.pairing ? (peerDevice ?? prev.peerDevice) : null,
+          availableHosts: hbData.pairing ? [] : availableHosts,
+          activeSessions,
+        };
+      });
+      if (source !== "host-bg") {
+        connLogger.info("HEARTBEAT", `狀態已同步 (${source})`);
+      }
+      return { pairing: hbData.pairing, activeSessions, peerDevice };
+    } catch (err) {
+      connLogger.warn("HEARTBEAT", `狀態同步失敗 (${source})`, err);
+      return null;
+    }
+  };
+
   useEffect(() => {
     if (!api || !accessToken || !state.localDevice) return;
     const localDevice = state.localDevice;
     let cancelled = false;
 
-    const sync = async () => {
+    const initialSync = async () => {
+      if (!cancelled) await runHeartbeatSync("startup");
+    };
+    void initialSync();
+
+    // Only HOST runs a low-frequency 2-minute heartbeat to keep DB presence fresh.
+    // Controller uses on-demand checks (0 idle Netlify calls).
+    const stopTimer =
+      localDevice.role === "HOST"
+        ? startBackgroundInterval(() => {
+            if (!cancelled) void runHeartbeatSync("host-bg");
+          }, 120_000)
+        : () => {};
+
+    const onBeforeUnload = () => {
       try {
-        const hb = await fetch(
-          `${serverUrl}/api/devices/${encodeURIComponent(localDevice.deviceId)}/heartbeat`,
+        void fetch(
+          `${serverUrl}/api/devices/${encodeURIComponent(localDevice.deviceId)}/offline`,
           {
             method: "POST",
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${accessToken}`,
             },
+            keepalive: true,
           }
         );
-        if (!hb.ok) return;
-        const hbData = (await hb.json()) as {
-          pairing: Pairing | null;
-          active_sessions?: Session[];
-        };
-        const activeSessions = Array.isArray(hbData.active_sessions)
-          ? hbData.active_sessions
-          : [];
-
-        let hosts = state.availableHosts;
-        let peerDevice = state.peerDevice;
-
-        // Fetch all devices under this account to resolve friendly peer names.
-        const devsRes = await fetch(`${serverUrl}/api/devices`, {
-          headers: { authorization: `Bearer ${accessToken}` },
-        });
-        if (devsRes.ok) {
-          const allDevices = (await devsRes.json()) as Array<{
-            device_id: string;
-            device_name: string;
-            platform: "windows" | "macos";
-            app_version: string;
-            role: "UNASSIGNED" | "CONTROLLER" | "HOST";
-            presence: "ONLINE" | "OFFLINE";
-            last_seen_at: string;
-            revoked_at: string | null;
-          }>;
-          if (hbData.pairing) {
-            const peerId =
-              hbData.pairing.controller_device_id === localDevice.deviceId
-                ? hbData.pairing.host_device_id
-                : hbData.pairing.controller_device_id;
-            peerDevice = allDevices.find((d) => d.device_id === peerId) ?? null;
-          } else {
-            peerDevice = null;
-          }
-        }
-
-        if (localDevice.role === "CONTROLLER" && !hbData.pairing) {
-          hosts = await api.listAvailableHosts(localDevice.deviceId);
-        }
-
-        if (!cancelled) {
-          const nextPairingId = hbData.pairing?.id ?? null;
-          if (lastPairingIdRef.current !== null && lastPairingIdRef.current !== nextPairingId) {
-            connLogger.warn(
-              "SYSTEM",
-              `配對已變更 (${lastPairingIdRef.current.slice(0, 8)} → ${nextPairingId?.slice(0, 8) ?? "null"})，重置舊的 WebRTC 橋接`
-            );
-            stopAllRtcAndShare();
-            autoStartedDesktopSessionRef.current = null;
-            autoStartedGatewaySessionRef.current = null;
-          }
-          lastPairingIdRef.current = nextPairingId;
-
-          setState((prev) => {
-            if (
-              prev.currentPairing?.status === "PENDING" &&
-              hbData.pairing?.status === "ACTIVE"
-            ) {
-              setStatusNotice("配對成功！對方已同意連線，現在可啟動遠端桌面或網路出口。");
-            }
-            return {
-              ...prev,
-              currentPairing: hbData.pairing,
-              peerDevice,
-              availableHosts: hosts,
-              activeSessions,
-            };
-          });
-        }
       } catch {
-        // Keep last known pairing state; disconnect != unbind.
+        // Best-effort offline beacon.
       }
     };
+    window.addEventListener("beforeunload", onBeforeUnload);
 
-    void sync();
-    const stopSyncTimer = startBackgroundInterval(() => void sync(), 3000);
     return () => {
       cancelled = true;
-      stopSyncTimer();
+      stopTimer();
+      window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [api, accessToken, serverUrl, state.localDevice?.deviceId, state.localDevice?.role]);
 
@@ -910,11 +924,21 @@ export function App() {
     }
   };
 
-  const startControllerSession = (mode: "GATEWAY" | "DESKTOP") => {
+  const startControllerSession = async (mode: "GATEWAY" | "DESKTOP") => {
     if (!api || !state.localDevice || !state.currentPairing) return;
     if (state.currentPairing.status !== "ACTIVE") return;
 
     setErrorNotice(null);
+    // Single pre-flight DB check so we don't waste quota or hang connecting to an offline host.
+    const latest = await runHeartbeatSync(`connect-${mode.toLowerCase()}`);
+    if (latest?.peerDevice && !isDeviceActuallyOnline(latest.peerDevice.presence, latest.peerDevice.last_seen_at)) {
+      const age = formatHeartbeatAge(latest.peerDevice.last_seen_at);
+      setErrorNotice(
+        `無法連線：${latest.peerDevice.device_name} 目前【離線】（最後心跳 ${age}），請確認台北端電腦已開機並啟動 TaiwanLink。`
+      );
+      return;
+    }
+
     connLogger.info("SYSTEM", `主控端發起連線: mode=${mode}, egressMode=${egressMode}, forceRelay=${forceRelayMode}`);
     void api
       .createSession(state.currentPairing.id, state.localDevice.deviceId, mode)
@@ -1000,7 +1024,12 @@ export function App() {
           setRtcConnectionState(bridge.pc.connectionState);
           void bridge
             .createAndSendOffer()
-            .then(() => bridge.startPolling())
+            .then(() =>
+              bridge.startPolling({
+                stopOnConnected: true,
+                maxDurationMs: 60_000,
+              })
+            )
             .catch((err) => {
               setErrorNotice(
                 err instanceof Error
@@ -1017,15 +1046,15 @@ export function App() {
             if (activeBridgeRef.current === bridge) {
               connLogger.warn(
                 "SIGNAL",
-                "15 秒內未收到台北端 SIGNAL_ANSWER（遠端桌面逾時）"
+                "45 秒內未收到台北端 SIGNAL_ANSWER（遠端桌面逾時）"
               );
               setStatusNotice(null);
               setErrorNotice(
-                "15 秒內未收到台北端應答，請確認台北端已開啟「遠端操控電腦共享」且無殘留舊視窗，或點擊「重新連線桌面」重試。"
+                "45 秒內未收到台北端應答，請確認台北端已開啟「遠端操控電腦共享」並允許共用螢幕，或點擊「重新連線桌面」重試。"
               );
             }
-          }, 15_000);
-          setStatusNotice("正在建立遠端桌面連線...");
+          }, 45_000);
+          setStatusNotice("正在建立遠端桌面連線（等待台北端確認螢幕分享）...");
           setActiveTab("DESKTOP");
         } else if (mode === "GATEWAY") {
           setActiveTab("DIAGNOSTICS");
@@ -1077,7 +1106,12 @@ export function App() {
             setRtcConnectionState(bridge.pc.connectionState);
             void bridge
               .createAndSendOffer({ dataChannelOnly: true })
-              .then(() => bridge.startPolling())
+              .then(() =>
+                bridge.startPolling({
+                  stopOnConnected: true,
+                  maxDurationMs: 60_000,
+                })
+              )
               .catch((err) => {
                 setErrorNotice(
                   err instanceof Error
@@ -1223,42 +1257,33 @@ export function App() {
   ]);
 
   const handleTestPeerConnection = async () => {
-    if (!serverUrl || !accessToken || !state.localDevice || !state.currentPairing) {
+    if (!serverUrl || !accessToken || !state.localDevice) {
       return;
     }
     setTestingConnection(true);
     setErrorNotice(null);
     try {
-      const res = await fetch(`${serverUrl}/api/devices`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-      });
-      if (!res.ok) {
-        throw new Error(`無法聯繫信令伺服器 (HTTP ${res.status})`);
+      const latest = await runHeartbeatSync("connection-test");
+      if (!latest) {
+        throw new Error("無法聯繫信令伺服器");
       }
-      const allDevices = (await res.json()) as Array<{
-        device_id: string;
-        device_name: string;
-        platform: "windows" | "macos";
-        app_version: string;
-        role: "UNASSIGNED" | "CONTROLLER" | "HOST";
-        presence: "ONLINE" | "OFFLINE";
-        last_seen_at: string;
-        revoked_at: string | null;
-      }>;
-      const peerId =
-        state.currentPairing.controller_device_id === state.localDevice.deviceId
-          ? state.currentPairing.host_device_id
-          : state.currentPairing.controller_device_id;
-      const freshPeer = allDevices.find((d) => d.device_id === peerId) ?? null;
-      if (freshPeer) {
-        setState((prev) => ({ ...prev, peerDevice: freshPeer }));
+      if (!latest.pairing) {
+        const msg = "狀態已重新整理（目前尚未配對，已更新可用設備清單）";
+        connLogger.info("HEARTBEAT", msg);
+        setStatusNotice(msg);
+        return;
       }
+      const freshPeer = latest.peerDevice;
       const online = isDeviceActuallyOnline(
         freshPeer?.presence,
         freshPeer?.last_seen_at
       );
       const ageLabel = formatHeartbeatAge(freshPeer?.last_seen_at);
-      const peerLabel = freshPeer?.device_name ?? peerId;
+      const peerLabel =
+        freshPeer?.device_name ??
+        (latest.pairing.controller_device_id === state.localDevice.deviceId
+          ? latest.pairing.host_device_id
+          : latest.pairing.controller_device_id);
       const dcLabel = dataChannelState ?? "closed";
       const rtcLabel = rtcConnectionState ?? "未連線";
       const msg = online
@@ -1283,6 +1308,17 @@ export function App() {
   };
 
   const handleLogout = () => {
+    const devId = state.localDevice?.deviceId;
+    if (devId && serverUrl && accessToken) {
+      void fetch(`${serverUrl}/api/devices/${encodeURIComponent(devId)}/offline`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
+        keepalive: true,
+      }).catch(() => {});
+    }
     stopAllRtcAndShare();
     localStorage.removeItem(STORAGE_KEYS.accessToken);
     localStorage.removeItem(STORAGE_KEYS.localDevice);
@@ -1309,7 +1345,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.12
+                v0.8.0
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1678,7 +1714,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.12",
+              appVersion: "v0.8.0",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

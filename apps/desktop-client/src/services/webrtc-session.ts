@@ -120,10 +120,12 @@ export class WebRtcPollingBridge {
   private processedSignalIds = new Set<number>();
   private activeOfferId: string | null = null;
   private pollTimer: number | null = null;
+  private pollTimeoutTimer: number | null = null;
   private inFlightPoll = false;
   private closed = false;
   private remoteStreamFallback: MediaStream | null = null;
   private diag: WebRtcDiagnostics = createEmptyWebRtcDiagnostics();
+  private stopPollingOnConnected = true;
 
   constructor(options: WebRtcBridgeOptions) {
     this.options = options;
@@ -270,6 +272,13 @@ export class WebRtcPollingBridge {
       connLogger.info("WEBRTC", `connectionState → ${pc.connectionState}`);
       this.emitDiagnostics();
       this.options.onConnectionState?.(pc.connectionState);
+      if (
+        this.stopPollingOnConnected &&
+        pc.connectionState === "connected" &&
+        this.dataChannel?.readyState === "open"
+      ) {
+        this.stopPolling("WebRTC 與 DataChannel 已連通，停止信令輪詢以節省額度");
+      }
     };
 
     pc.ondatachannel = (event) => {
@@ -323,6 +332,9 @@ export class WebRtcPollingBridge {
       if (this.closed || this.dataChannel !== channel) return;
       connLogger.info("DATACHANNEL", `DataChannel 已開啟 (${channel.label})`);
       this.options.onDataChannelState?.(channel.readyState);
+      if (this.stopPollingOnConnected && this.pc.connectionState === "connected") {
+        this.stopPolling("WebRTC 與 DataChannel 已連通，停止信令輪詢以節省額度");
+      }
     };
     channel.onclose = () => {
       if (this.closed || this.dataChannel !== channel) return;
@@ -519,13 +531,33 @@ export class WebRtcPollingBridge {
     }
   }
 
-  startPolling(options?: { skipExisting?: boolean }) {
+  stopPolling(reason?: string) {
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+      if (reason) {
+        connLogger.info("SIGNAL", reason);
+      }
+    }
+    if (this.pollTimeoutTimer !== null) {
+      window.clearTimeout(this.pollTimeoutTimer);
+      this.pollTimeoutTimer = null;
+    }
+  }
+
+  startPolling(options?: {
+    skipExisting?: boolean;
+    stopOnConnected?: boolean;
+    maxDurationMs?: number;
+  }) {
     if (this.pollTimer !== null) return;
     const maxAgeMs = this.options.staleSignalWindowMs ?? 120_000;
     let skipFirstBatch = options?.skipExisting === true;
+    this.stopPollingOnConnected = options?.stopOnConnected !== false;
+    const maxDurationMs = options?.maxDurationMs ?? 0;
     connLogger.info(
       "SIGNAL",
-      `啟動信令輪詢 (interval=${this.options.signaling.pollIntervalMs}ms, maxAge=${maxAgeMs}ms, skipExisting=${skipFirstBatch})`
+      `啟動信令輪詢 (interval=${this.options.signaling.pollIntervalMs}ms, maxAge=${maxAgeMs}ms, skipExisting=${skipFirstBatch}, stopOnConnected=${this.stopPollingOnConnected}${maxDurationMs > 0 ? `, maxDuration=${maxDurationMs}ms` : ""})`
     );
 
     const poll = async () => {
@@ -608,6 +640,14 @@ export class WebRtcPollingBridge {
       () => void poll(),
       this.options.signaling.pollIntervalMs
     );
+    if (maxDurationMs > 0) {
+      this.pollTimeoutTimer = window.setTimeout(() => {
+        this.pollTimeoutTimer = null;
+        if (this.pollTimer !== null) {
+          this.stopPolling(`信令握手輪詢達上限 ${Math.round(maxDurationMs / 1000)} 秒，已自動停止`);
+        }
+      }, maxDurationMs);
+    }
   }
 
   close() {
@@ -615,10 +655,7 @@ export class WebRtcPollingBridge {
       connLogger.info("WEBRTC", "關閉 WebRtcPollingBridge");
     }
     this.closed = true;
-    if (this.pollTimer !== null) {
-      window.clearInterval(this.pollTimer);
-      this.pollTimer = null;
-    }
+    this.stopPolling();
     this.pendingCandidates = [];
     this.dataChannel?.close();
     this.dataChannel = null;

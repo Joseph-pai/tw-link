@@ -122,6 +122,16 @@ export default async function handler(req: Request): Promise<Response> {
       );
     }
 
+    const offlineMatch = path.match(/^\/api\/devices\/([^/]+)\/offline$/);
+    if (method === "POST" && offlineMatch?.[1]) {
+      return json(
+        200,
+        pg
+          ? await pg.markDeviceOffline(user.id, offlineMatch[1])
+          : { presence: "OFFLINE" }
+      );
+    }
+
     const revokeMatch = path.match(/^\/api\/devices\/([^/]+)\/revoke$/);
     if (method === "POST" && revokeMatch?.[1]) {
       return json(

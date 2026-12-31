@@ -88,12 +88,12 @@ describe("WebRTC DataChannel egress proxy helpers", () => {
 
   it("treats stale ONLINE records as offline and formats heartbeat age", () => {
     const now = Date.UTC(2026, 11, 30, 6, 0, 0);
-    const fresh = new Date(now - 5_000).toISOString();
+    const fresh = new Date(now - 120_000).toISOString();
     const stale = new Date(now - 3600_000).toISOString();
     assert.equal(isDeviceActuallyOnline("ONLINE", fresh, now), true);
     assert.equal(isDeviceActuallyOnline("ONLINE", stale, now), false);
     assert.equal(isDeviceActuallyOnline("OFFLINE", fresh, now), false);
-    assert.equal(formatHeartbeatAge(fresh, now), "5 秒前");
+    assert.equal(formatHeartbeatAge(fresh, now), "2 分鐘前");
     assert.equal(formatHeartbeatAge(stale, now), "1 小時 0 分鐘前");
   });
 });

@@ -59,10 +59,11 @@
 - [x] **T-20p 根治舊配對殘留信令塞滿 `LIMIT 50` 造成卡死（v0.7.10）**：`unbindPairing` 清除該配對 `signaling_messages`、`enqueueSignal` 清理過期信令、`pollSignals` 支援 `pairing_id` 過濾並提升至 `LIMIT 200`；`restartHostBridge` 支援 `skipExisting` 跳過舊 Offer；`pairing.id` 變更自動重置舊橋接；`DESKTOP` 新增 15 秒未應答逾時提示；**已實測雙端 0 警告一次握手成功**
 - [x] **T-20q 修復 `DataChannel: open` 殘留狀態與重啟雙提示列（v0.7.11）**：`RemoteDesktopViewer.onDisconnect` 改用 `replaceActiveBridge(null)` 並完整清除 `dataChannelState` / `rtcDiagnostics` / 逾時計時器；受控端自動重啟完成後自動清除舊紅色錯誤橫幅
 - [x] **T-20r 雙端縮小視窗背景防休眠（v0.7.12）**：Windows `main.rs` 啟動時加入 WebView2 防背景降頻參數（`--disable-background-timer-throttling` / `--disable-renderer-backgrounding` / `--disable-backgrounding-occluded-windows`）；新增 Web Worker 計時器 `background-timer.ts` 套用至心跳輪詢與 15ms 代理佇列搬運
+- [x] **T-21 大幅削減 Netlify 呼叫量（↓95%+）與遠端桌面預檢逾時優化（v0.8.0）**：停止每 3 秒輪詢，合併 `/heartbeat` 回傳、主控端改按需查詢、受控端改 2 分鐘低頻心跳並於關閉／登出寫入 `OFFLINE`；信令連通即停止輪詢（60 秒上限）；發起遠端桌面前預檢對方在線狀態、應答逾時放寬至 45 秒；CSP 補齊 `worker-src 'self' blob:`
 
 ## 進行中（IN PROGRESS）
 
-- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.7.12` 雙端縮小視窗背景穩定運行
+- [ ] **T-20 使用者實測優化清單**：待用戶實測 `v0.8.0` 省額度模式與遠端桌面連線穩定度
 
 ## 待辦項目（BACKLOG）
 

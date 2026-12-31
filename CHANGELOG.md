@@ -2,6 +2,20 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.8.0] - 2026-12-31
+
+### Changed & Fixed
+- **95%+ reduction in Netlify Functions usage (on-demand DB sync)**:
+  - Replaced continuous 3-second polling (`heartbeat` + `/api/devices` + `/api/hosts/available`) with a single merged `POST /api/devices/:id/heartbeat` returning `pairing`, `active_sessions`, `peer_device`, and `available_hosts`.
+  - Controller runs **0 automatic background heartbeat polls** (syncs on startup, manual connect, or **「連線測試」**). Host sends a low-frequency heartbeat every **2 minutes** and marks itself `OFFLINE` on window close/logout via new `POST /api/devices/:id/offline`.
+  - Signaling polling (`webrtc-session.ts`) now **stops immediately once WebRTC is `connected` and `DataChannel` is `open`**, with a 60-second handshake cap on controller offers.
+  - Updated effective online freshness window from `30s` to **`5 minutes`** in both `pg-repository.ts` and `egress-proxy.ts`.
+- **Remote desktop reliability**:
+  - Pre-flight online check before sending `SIGNAL_OFFER` so offline hosts fail fast with a clear message instead of hanging.
+  - Increased `DESKTOP` `SIGNAL_ANSWER` timeout from `15s` to **`45s`** so Taipei users have enough time to confirm the Windows screen-share prompt.
+  - Added `worker-src 'self' blob:;` to `tauri.conf.json` CSP so inline Web Workers work cleanly in WebView2/WKWebView.
+- **Version bump**: Updated workspace version and UI badge to `v0.8.0`.
+
 ## [v0.7.12] - 2026-12-31
 
 ### Added & Improved

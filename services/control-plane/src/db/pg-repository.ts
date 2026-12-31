@@ -40,8 +40,9 @@ function getPool(): Pool {
 function mapDeviceSummary(row: Record<string, unknown>): DeviceSummary {
   const lastSeenIso = new Date(String(row.last_seen_at)).toISOString();
   const lastSeenMs = Date.parse(lastSeenIso);
-  // Treat device as OFFLINE when no heartbeat arrived in the last 30s (e.g. powered off).
-  const isFresh = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 30_000;
+  // Treat device as OFFLINE when no heartbeat arrived in the last 5 minutes.
+  // Paired with 2-minute host heartbeats and explicit offline updates on close/logout.
+  const isFresh = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 300_000;
   const effectivePresence: "ONLINE" | "OFFLINE" =
     row.presence === "ONLINE" && isFresh ? "ONLINE" : "OFFLINE";
   return {
@@ -291,6 +292,16 @@ export class PostgresControlPlaneRepository {
     return { revoked: true };
   }
 
+  async markDeviceOffline(ownerUserId: string, deviceId: string): Promise<{ presence: "OFFLINE" }> {
+    await this.pool.query(
+      `UPDATE devices
+       SET presence = 'OFFLINE'
+       WHERE id = $1 AND owner_user_id = $2 AND revoked_at IS NULL`,
+      [deviceId, ownerUserId]
+    );
+    return { presence: "OFFLINE" };
+  }
+
   async heartbeat(ownerUserId: string, deviceId: string) {
     const dev = await this.pool.query(
       `UPDATE devices
@@ -302,8 +313,12 @@ export class PostgresControlPlaneRepository {
     if (dev.rows.length === 0) {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 404, "Device not found or revoked");
     }
+    const localRole = String(dev.rows[0].role ?? "");
     const pairing = await this.getCurrentPairing(ownerUserId, deviceId);
     let activeSessions: unknown[] = [];
+    let peerDevice: DeviceSummary | null = null;
+    let availableHosts: DeviceSummary[] = [];
+
     if (pairing) {
       const sessRes = await this.pool.query(
         `SELECT id, pairing_id, mode, status, transport_path, token_expires_at, started_at, ended_at, disconnect_reason
@@ -314,8 +329,28 @@ export class PostgresControlPlaneRepository {
         [pairing.id]
       );
       activeSessions = sessRes.rows;
+      const peerId =
+        pairing.controller_device_id === deviceId
+          ? pairing.host_device_id
+          : pairing.controller_device_id;
+      const peerRes = await this.pool.query(
+        `SELECT * FROM devices WHERE id = $1 AND owner_user_id = $2 LIMIT 1`,
+        [peerId, ownerUserId]
+      );
+      if (peerRes.rows[0]) {
+        peerDevice = mapDeviceSummary(peerRes.rows[0] as Record<string, unknown>);
+      }
+    } else if (localRole === "CONTROLLER") {
+      availableHosts = await this.listAvailableHosts(ownerUserId);
     }
-    return { presence: "ONLINE" as const, pairing, active_sessions: activeSessions };
+
+    return {
+      presence: "ONLINE" as const,
+      pairing,
+      active_sessions: activeSessions,
+      peer_device: peerDevice,
+      available_hosts: availableHosts,
+    };
   }
 
   async listAvailableHosts(ownerUserId: string): Promise<DeviceSummary[]> {

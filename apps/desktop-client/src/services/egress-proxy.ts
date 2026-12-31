@@ -144,7 +144,7 @@ export function isDeviceActuallyOnline(
   presence: "ONLINE" | "OFFLINE" | undefined,
   lastSeenAt: string | null | undefined,
   nowMs = Date.now(),
-  maxAgeMs = 30_000
+  maxAgeMs = 300_000
 ): boolean {
   if (presence !== "ONLINE" || !lastSeenAt) return false;
   const ms = Date.parse(lastSeenAt);
