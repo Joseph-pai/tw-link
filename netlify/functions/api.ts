@@ -268,14 +268,21 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (method === "GET" && path === "/api/signaling/poll") {
       const deviceId = url.searchParams.get("device_id") ?? "";
+      const pairingId = url.searchParams.get("pairing_id") ?? "";
       const afterId = Number(url.searchParams.get("after_id") ?? 0);
       const safeAfter = Number.isFinite(afterId) ? afterId : 0;
-      const messages = pg
-        ? await pg.pollSignals(deviceId, safeAfter)
+      const rawMessages = pg
+        ? await pg.pollSignals(deviceId, safeAfter, pairingId || undefined)
         : memQueue.poll(deviceId, safeAfter);
+      const messages =
+        !pg && pairingId
+          ? rawMessages.filter(
+              (m) => (m as { pairing_id?: string }).pairing_id === pairingId
+            )
+          : rawMessages;
       const nextAfterId =
-        messages.length > 0
-          ? Number((messages[messages.length - 1] as { id: number }).id)
+        rawMessages.length > 0
+          ? Number((rawMessages[rawMessages.length - 1] as { id: number }).id)
           : safeAfter;
       return json(200, {
         messages,

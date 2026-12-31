@@ -133,6 +133,8 @@ export function App() {
   const hostDisconnectTimerRef = useRef<number | null>(null);
   const hostRestartAttemptsRef = useRef<number>(0);
   const localShareStreamRef = useRef<MediaStream | null>(null);
+  const lastPairingIdRef = useRef<string | null>(null);
+  const desktopAnswerTimerRef = useRef<number | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -247,6 +249,18 @@ export function App() {
         }
 
         if (!cancelled) {
+          const nextPairingId = hbData.pairing?.id ?? null;
+          if (lastPairingIdRef.current !== null && lastPairingIdRef.current !== nextPairingId) {
+            connLogger.warn(
+              "SYSTEM",
+              `配對已變更 (${lastPairingIdRef.current.slice(0, 8)} → ${nextPairingId?.slice(0, 8) ?? "null"})，重置舊的 WebRTC 橋接`
+            );
+            stopAllRtcAndShare();
+            autoStartedDesktopSessionRef.current = null;
+            autoStartedGatewaySessionRef.current = null;
+          }
+          lastPairingIdRef.current = nextPairingId;
+
           setState((prev) => {
             if (
               prev.currentPairing?.status === "PENDING" &&
@@ -627,6 +641,10 @@ export function App() {
       window.clearTimeout(hostDisconnectTimerRef.current);
       hostDisconnectTimerRef.current = null;
     }
+    if (desktopAnswerTimerRef.current !== null) {
+      window.clearTimeout(desktopAnswerTimerRef.current);
+      desktopAnswerTimerRef.current = null;
+    }
   };
 
   const replaceActiveBridge = (next: WebRtcPollingBridge | null) => {
@@ -753,7 +771,7 @@ export function App() {
     if (hasLiveVideo && existingStream) {
       bridge.addLocalMediaStream(existingStream);
     }
-    bridge.startPolling();
+    bridge.startPolling({ skipExisting: true });
     replaceActiveBridge(bridge);
     connLogger.info(
       "HOST",
@@ -937,19 +955,37 @@ export function App() {
                 ? serverIce
                 : DEFAULT_STUN_ICE_SERVERS,
             onRemoteStream: (stream) => {
+              if (desktopAnswerTimerRef.current !== null) {
+                window.clearTimeout(desktopAnswerTimerRef.current);
+                desktopAnswerTimerRef.current = null;
+              }
               setRemoteStream(stream);
               setDesktopSnapshot((prev) => ({
                 ...prev,
                 status: "STREAMING",
               }));
+              setStatusNotice("已建立遠端桌面視訊串流");
             },
             onConnectionState: (connState) => {
               setRtcConnectionState(connState);
+              if (connState === "connected") {
+                if (desktopAnswerTimerRef.current !== null) {
+                  window.clearTimeout(desktopAnswerTimerRef.current);
+                  desktopAnswerTimerRef.current = null;
+                }
+                setStatusNotice("遠端桌面 WebRTC 已連線");
+              } else if (connState === "failed") {
+                setErrorNotice("遠端桌面連線失敗（ICE failed），請點擊「重新連線桌面」重試");
+              }
             },
             onDataChannelState: (dcState) => {
               setDataChannelState(dcState);
             },
             onDiagnostics: (diag) => {
+              if (diag.answerReceived && desktopAnswerTimerRef.current !== null) {
+                window.clearTimeout(desktopAnswerTimerRef.current);
+                desktopAnswerTimerRef.current = null;
+              }
               setRtcDiagnostics(diag);
             },
             onSignalError: (msg) => {
@@ -971,6 +1007,22 @@ export function App() {
               );
             });
           replaceActiveBridge(bridge);
+          if (desktopAnswerTimerRef.current !== null) {
+            window.clearTimeout(desktopAnswerTimerRef.current);
+          }
+          desktopAnswerTimerRef.current = window.setTimeout(() => {
+            desktopAnswerTimerRef.current = null;
+            if (activeBridgeRef.current === bridge) {
+              connLogger.warn(
+                "SIGNAL",
+                "15 秒內未收到台北端 SIGNAL_ANSWER（遠端桌面逾時）"
+              );
+              setStatusNotice(null);
+              setErrorNotice(
+                "15 秒內未收到台北端應答，請確認台北端已開啟「遠端操控電腦共享」且無殘留舊視窗，或點擊「重新連線桌面」重試。"
+              );
+            }
+          }, 15_000);
           setStatusNotice("正在建立遠端桌面連線...");
           setActiveTab("DESKTOP");
         } else if (mode === "GATEWAY") {
@@ -1255,7 +1307,7 @@ export function App() {
                 className="tw-badge"
                 style={{ fontSize: 11, verticalAlign: "middle" }}
               >
-                v0.7.9
+                v0.7.10
               </span>
             </h1>
             <p className="tw-subtitle">{t.appSubtitle}</p>
@@ -1621,7 +1673,7 @@ export function App() {
 
           <ConnectionLogPanel
             context={{
-              appVersion: "v0.7.9",
+              appVersion: "v0.7.10",
               platform,
               role: state.localDevice.role,
               deviceName: state.localDevice.deviceName,

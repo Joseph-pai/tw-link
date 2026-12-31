@@ -458,6 +458,10 @@ export class PostgresControlPlaneRepository {
        WHERE pairing_id = $1 AND status IN ('CONNECTING', 'CONNECTED', 'RECONNECTING')`,
       [pairingId]
     );
+    await this.pool.query(
+      `DELETE FROM signaling_messages WHERE pairing_id = $1`,
+      [pairingId]
+    );
     await this.audit({
       actor_user_id: ownerUserId,
       actor_device_id: actorDeviceId,
@@ -517,6 +521,10 @@ export class PostgresControlPlaneRepository {
     event_type: string;
     payload: Record<string, unknown>;
   }) {
+    // Best-effort cleanup of expired rows so polling stays fast.
+    await this.pool
+      .query(`DELETE FROM signaling_messages WHERE expires_at <= NOW()`)
+      .catch(() => {});
     const res = await this.pool.query(
       `INSERT INTO signaling_messages (pairing_id, to_device_id, from_device_id, event_type, payload)
        VALUES ($1, $2, $3, $4, $5::jsonb)
@@ -532,13 +540,24 @@ export class PostgresControlPlaneRepository {
     return res.rows[0];
   }
 
-  async pollSignals(toDeviceId: string, afterId: number) {
+  async pollSignals(toDeviceId: string, afterId: number, pairingId?: string) {
+    if (pairingId) {
+      const res = await this.pool.query(
+        `SELECT id, pairing_id, to_device_id, from_device_id, event_type, payload, created_at
+         FROM signaling_messages
+         WHERE to_device_id = $1 AND pairing_id = $2 AND id > $3 AND expires_at > NOW()
+         ORDER BY id ASC
+         LIMIT 200`,
+        [toDeviceId, pairingId, afterId]
+      );
+      return res.rows;
+    }
     const res = await this.pool.query(
       `SELECT id, pairing_id, to_device_id, from_device_id, event_type, payload, created_at
        FROM signaling_messages
        WHERE to_device_id = $1 AND id > $2 AND expires_at > NOW()
        ORDER BY id ASC
-       LIMIT 50`,
+       LIMIT 200`,
       [toDeviceId, afterId]
     );
     return res.rows;

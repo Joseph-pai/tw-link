@@ -113,10 +113,18 @@ export class PollingSignalingClient {
     return (await res.json()) as PolledSignalMessage;
   }
 
-  async pollOnce(deviceId: string): Promise<PolledSignalMessage[]> {
-    const url = `${this.baseUrl}/api/signaling/poll?device_id=${encodeURIComponent(
-      deviceId
-    )}&after_id=${this.afterId}`;
+  async pollOnce(
+    deviceId: string,
+    pairingId?: string
+  ): Promise<PolledSignalMessage[]> {
+    const query = new URLSearchParams({
+      device_id: deviceId,
+      after_id: String(this.afterId),
+    });
+    if (pairingId) {
+      query.set("pairing_id", pairingId);
+    }
+    const url = `${this.baseUrl}/api/signaling/poll?${query.toString()}`;
     const res = await this.fetchWithTimeout(url, {
       headers: this.headers(),
     });

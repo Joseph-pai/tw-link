@@ -2,6 +2,18 @@
 
 All notable changes to **TaiwanLink (TW-SH)** are documented in this file.
 
+## [v0.7.10] - 2026-12-31
+
+### Fixed
+- **Root-cause fix for `pollSignals()` getting buried behind `LIMIT 50` stale signals from previous pairings**:
+  - `pg-repository.ts`: `unbindPairing()` now deletes all `signaling_messages` for the unbound pairing; `enqueueSignal()` purges expired rows; `pollSignals()` filters by `pairing_id` and raises `LIMIT 50` → `LIMIT 200`.
+  - `netlify/functions/api.ts`: forwards optional `pairing_id` query param on `/api/signaling/poll`.
+  - `polling-signaling.ts` & `webrtc-session.ts`: sends `pairing_id` on every poll, summarizes ignored wrong-pairing signals instead of flooding the log, and adds `startPolling({ skipExisting: true })` so host auto-restart ignores pre-existing offers.
+- **Pairing lifecycle reset & desktop answer timeout (`App.tsx`)**:
+  - Automatically tears down old WebRTC bridges and resets auto-start refs whenever `pairing.id` changes or becomes `null`.
+  - Adds a 15-second `SIGNAL_ANSWER` timeout on `DESKTOP` sessions and clears the `"正在建立遠端桌面連線..."` banner once connected/streaming.
+- **Version bump**: Updated workspace version and UI badge to `v0.7.10`.
+
 ## [v0.7.9] - 2026-12-31
 
 ### Added & Fixed

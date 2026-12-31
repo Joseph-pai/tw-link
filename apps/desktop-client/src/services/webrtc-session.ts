@@ -519,12 +519,13 @@ export class WebRtcPollingBridge {
     }
   }
 
-  startPolling() {
+  startPolling(options?: { skipExisting?: boolean }) {
     if (this.pollTimer !== null) return;
     const maxAgeMs = this.options.staleSignalWindowMs ?? 120_000;
+    let skipFirstBatch = options?.skipExisting === true;
     connLogger.info(
       "SIGNAL",
-      `啟動信令輪詢 (interval=${this.options.signaling.pollIntervalMs}ms, maxAge=${maxAgeMs}ms)`
+      `啟動信令輪詢 (interval=${this.options.signaling.pollIntervalMs}ms, maxAge=${maxAgeMs}ms, skipExisting=${skipFirstBatch})`
     );
 
     const poll = async () => {
@@ -532,7 +533,8 @@ export class WebRtcPollingBridge {
       this.inFlightPoll = true;
       try {
         const messages = await this.options.signaling.pollOnce(
-          this.options.localDeviceId
+          this.options.localDeviceId,
+          this.options.pairingId
         );
         // Anchor freshness reference to server clock once observed to avoid local clock skew drops.
         if (this.serverBaselineMs === null) {
@@ -548,15 +550,27 @@ export class WebRtcPollingBridge {
         }
         const referenceNowMs = this.serverBaselineMs ?? this.bridgeStartedLocalMs;
 
+        if (skipFirstBatch) {
+          skipFirstBatch = false;
+          for (const msg of messages) {
+            this.processedSignalIds.add(msg.id);
+          }
+          if (messages.length > 0) {
+            connLogger.info(
+              "SIGNAL",
+              `重啟橋接已跳過 ${messages.length} 筆舊信令，僅等待新 Offer`
+            );
+          }
+          return;
+        }
+
+        let ignoredWrongPairing = 0;
         for (const msg of messages) {
           if (this.processedSignalIds.has(msg.id)) continue;
           this.processedSignalIds.add(msg.id);
 
           if (msg.pairing_id !== this.options.pairingId) {
-            connLogger.warn(
-              "SIGNAL",
-              `忽略不同配對的信令 id=${msg.id} (${msg.event_type})`
-            );
+            ignoredWrongPairing += 1;
             continue;
           }
           if (!isFreshSignalMessage(msg.created_at, referenceNowMs, maxAgeMs)) {
@@ -575,6 +589,12 @@ export class WebRtcPollingBridge {
               err
             );
           }
+        }
+        if (ignoredWrongPairing > 0) {
+          connLogger.warn(
+            "SIGNAL",
+            `已忽略 ${ignoredWrongPairing} 筆不同配對的殘留信令`
+          );
         }
       } catch (err) {
         connLogger.warn("SIGNAL", "信令輪詢暫時失敗", err);
